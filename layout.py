@@ -85,7 +85,7 @@ def quick_log_modal():
     
     user_ui = database.lade_user_settings(current_user_id)
     is_dark = user_ui['dark_mode']
-    sprache = translations.aktuelle_sprache
+    sprache = translations.hole_sprache()
     
     bg_card = 'bg-slate-800 text-slate-100 border border-slate-700' if is_dark else 'bg-white text-slate-700'
     text_main = 'text-slate-100' if is_dark else 'text-slate-700'
@@ -320,7 +320,6 @@ def basis_layout(titel_key: str = None):
 
                 def sprache_wechseln(e):
                     app.storage.user['aktuelle_sprache'] = e.value
-                    translations.aktuelle_sprache = e.value
                     ui.run_javascript('window.location.reload()')
 
                 ui.select(options={'de': '🇩🇪 DE', 'en': '🇬🇧 EN'}, 
@@ -361,7 +360,6 @@ def basis_layout(titel_key: str = None):
                 
                 def mobile_sprache_wechseln(e):
                     app.storage.user['aktuelle_sprache'] = e.value
-                    translations.aktuelle_sprache = e.value
                     ui.run_javascript('window.location.reload()')
 
                 ui.select(options={'de': '🇩🇪 Deutsch', 'en': '🇬🇧 English'}, 

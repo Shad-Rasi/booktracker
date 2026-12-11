@@ -4,6 +4,10 @@ nicegui>=1.4.0
 # Für die HTTP-Abfragen an die Google-Books- und OpenLibrary-APIs
 requests>=2.31.0
 
+# Asynchrone HTTP-Abfragen (book_api.py, database.py). Muss explizit stehen:
+# Neuere NiceGUI-Versionen (ab 4.x) bringen httpx nicht mehr automatisch mit.
+httpx>=0.27.0
+
 # Datenbank-Treiber für SQLite (In Python eigentlich integriert, hier zur Sicherheit)
 pysqlite3-binary; platform_system=="Linux"
 

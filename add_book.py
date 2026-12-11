@@ -52,7 +52,7 @@ def formular_rendern(edit_id=None, daten=None):
     
     db_titel = daten[1] if daten else ""
     db_autor = daten[2] if daten else ""
-    db_isbn = daten[3] if daten else ""
+    db_isbn = daten[3] if daten and daten[3] else ""
     db_seiten = daten[4] if daten and daten[4] is not None else 0
     db_status = daten[5] if daten and daten[5] else "UNREAD"
     db_rating = daten[6] if daten and daten[6] is not None else 0
@@ -80,6 +80,22 @@ def formular_rendern(edit_id=None, daten=None):
 
     genre_checkboxes = {}
 
+    # Cover-URL aus der ISBN-Suche – lokal pro Formular (NICHT als Funktions-Attribut,
+    # das wäre global und würde zwischen allen Browsern geteilt).
+    gefundenes_cover = {'url': ''}
+
+    def duplikat_dialog_zeigen(book_id, buch_titel):
+        """Dialog statt ui.notify: Eine Benachrichtigung würde beim Seitenwechsel verschluckt."""
+        style_dialog = 'background-color: #1e293b; color: #f8fafc;' if is_dark else ''
+        with ui.dialog() as dialog, ui.card().classes('p-5 w-full max-w-sm flex flex-col gap-3').style(style_dialog):
+            ui.label(t('book_exists_title')).classes('text-lg font-bold text-amber-600 dark:text-amber-400')
+            ui.label(f'"{buch_titel}" {t("book_exists_text")}').classes('text-sm')
+            with ui.row().classes('w-full justify-end gap-2 mt-2'):
+                ui.button(t('cancel'), on_click=dialog.close).props('flat').classes('text-slate-500')
+                ui.button(t('book_exists_open'), on_click=lambda: [dialog.close(), ui.navigate.to(f'/book/{book_id}')]) \
+                    .classes('bg-blue-600 text-white')
+        dialog.open()
+
     def formatiere_erscheinungsdatum(datum_str, sprache):
         if not datum_str:
             return ""
@@ -91,7 +107,7 @@ def formular_rendern(edit_id=None, daten=None):
         except ValueError:
             return datum_str
 
-    def speichern():
+    async def speichern():
         title = titel_input.value.strip() if titel_input.value else ""
         if not title:
             ui.notify(t('title_missing'), type='warning')
@@ -130,10 +146,22 @@ def formular_rendern(edit_id=None, daten=None):
             'finished_at': end_date_input.value if end_date_input.value else ""
         }
         
-        ziel_id = database.speichere_buch_in_db(edit_id, layout.aktiver_user_id, book_data, user_data)
+        try:
+            ziel_id = database.speichere_buch_in_db(edit_id, layout.aktiver_user_id, book_data, user_data)
+        except database.BuchExistiertBereits as ex:
+            vorhandenes = database.hole_buch_durch_isbn(book_data['isbn'])
+            duplikat_dialog_zeigen(ex.book_id, vorhandenes[1] if vorhandenes else title)
+            return
+
         aktive_book_id = edit_id if ist_edit else ziel_id
         ausgewaehlte_genres = [name for name, cb in genre_checkboxes.items() if cb.value]
         database.aktualisiere_buch_genres(aktive_book_id, ausgewaehlte_genres, layout.aktiver_user_id)
+
+        # Cover aus der ISBN-Suche herunterladen (nur bei neuen Büchern, blockiert den Server nicht)
+        if not ist_edit and gefundenes_cover['url']:
+            cover_ok = await asyncio.to_thread(database.lade_und_speichere_cover, aktive_book_id, gefundenes_cover['url'])
+            if not cover_ok:
+                ui.notify(t('notify_cover_download_failed'), type='warning')
 
         ui.notify(t('notify_saved'), type='positive')
         ui_log_lang('log_book_saved', title = title)
@@ -272,7 +300,15 @@ def formular_rendern(edit_id=None, daten=None):
         if not isbn_wert:
             ui.notify(t('notify_isbn_warn'), type='warning')
             return
-            
+
+        gefundenes_cover['url'] = ''  # Cover einer vorherigen Suche verwerfen
+
+        # Schon VOR der Online-Suche prüfen, ob das Buch bereits im Regal steht
+        vorhandenes = database.hole_buch_durch_isbn(isbn_wert)
+        if vorhandenes:
+            duplikat_dialog_zeigen(vorhandenes[0], vorhandenes[1])
+            return
+
         ui.notify(t('import_preparing'), type='info')
         
         # 1. Bevorzugte Prioritätenliste des Nutzers aus der DB laden
@@ -294,7 +330,7 @@ def formular_rendern(edit_id=None, daten=None):
             isbn_10_input.value = vereinte_daten.get('isbn_10', '')
             
             rohes_datum = vereinte_daten.get('published_date', '')
-            pub_date_input.value = formatiere_erscheinungsdatum(rohes_datum, translations.aktuelle_sprache)
+            pub_date_input.value = formatiere_erscheinungsdatum(rohes_datum, translations.hole_sprache())
             
             # Reihen-Logik automatisch mappen (wenn der Provider sie geliefert hat)
             if vereinte_daten.get('is_series'):
@@ -303,7 +339,7 @@ def formular_rendern(edit_id=None, daten=None):
                 band_input.value = vereinte_daten.get('series_number', 0)
             
             # Cover-URL mappen
-            formular_rendern.temporaere_cover_url = vereinte_daten.get('cover_url', '')
+            gefundenes_cover['url'] = vereinte_daten.get('cover_url', '') or ''
             
             # Erfolg im Logfenster protokollieren!
             ui_log_lang('log_api_success', quelle=vereinte_daten.get('quelle', 'Unknown'), title=vereinte_daten.get('title', ''))

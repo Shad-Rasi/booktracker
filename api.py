@@ -1,11 +1,22 @@
 from fastapi import APIRouter, Security, HTTPException, status
 from fastapi.security.api_key import APIKeyHeader
 import os
+import secrets
 import database
 
 router = APIRouter(prefix="/api/v1", tags=["Home Assistant"])
 
-API_AKTIV = False
+# Der An/Aus-Schalter wird in der DB (Tabelle app_settings) gespeichert,
+# damit er einen Neustart bzw. ein Container-Update übersteht.
+API_SETTING_KEY = 'api_aktiv'
+
+
+def ist_api_aktiv() -> bool:
+    return database.lade_app_setting(API_SETTING_KEY, '0') == '1'
+
+
+def setze_api_aktiv(aktiv: bool):
+    database.speichere_app_setting(API_SETTING_KEY, '1' if aktiv else '0')
 
 # =========================================================================
 # API-KEY SCHUTZ FÜR AUTHELIA-BYPASS
@@ -21,7 +32,8 @@ EXPECTED_API_KEY = os.getenv("BOOKTRACKER_API_KEY", "")
 async def get_api_key(api_key: str = Security(api_key_header)):
     # WENN ein Key im Container hinterlegt wurde, MUSS er matchen
     if EXPECTED_API_KEY:
-        if api_key == EXPECTED_API_KEY:
+        # compare_digest: Vergleich in konstanter Zeit (schützt vor Timing-Angriffen)
+        if api_key and secrets.compare_digest(api_key.encode(), EXPECTED_API_KEY.encode()):
             return api_key
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -37,7 +49,7 @@ async def get_stats(api_key: str = Security(get_api_key)):
     """Holt die Buchstatistiken, wenn die API global aktiviert ist."""
     
     # HIER DIE PRÜFUNG: Wenn False, kommt keiner durch
-    if not API_AKTIV:
+    if not ist_api_aktiv():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="API ist in den Einstellungen deaktiviert."

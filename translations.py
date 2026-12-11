@@ -131,6 +131,11 @@ TRANSLATIONS = {
         # --- Benachrichtigungen (Notifies) ---
         'notify_deleted': 'wurde aus dem Regal genommen.',
         'notify_saved': 'Erfolgreich im Regal gespeichert!',
+        'book_exists_title': 'Buch bereits vorhanden',
+        'book_exists_text': 'steht mit dieser ISBN bereits im Regal. Es wurde kein neues Buch angelegt.',
+        'book_exists_open': 'Zum vorhandenen Buch',
+        'notify_cover_download_failed': 'Buch gespeichert, aber das Cover konnte nicht geladen werden.',
+        'backup_unsafe_paths': 'Ungültiges Backup: Das ZIP enthält Dateien außerhalb der erlaubten Ordner. Es wurde nichts verändert.',
         'notify_isbn_warn': 'Bitte zuerst eine ISBN eingeben!',
         'notify_api_success': 'API-Daten erfolgreich geladen!',
         'notify_api_fail': 'Keine Spuren zu dieser ISBN gefunden.',
@@ -546,6 +551,11 @@ TRANSLATIONS = {
         # --- Notifications (Notifies) ---
         'notify_deleted': 'was removed from your shelf.',
         'notify_saved': 'Successfully saved to shelf!',
+        'book_exists_title': 'Book already exists',
+        'book_exists_text': 'is already on your shelf with this ISBN. No new book was created.',
+        'book_exists_open': 'Open existing book',
+        'notify_cover_download_failed': 'Book saved, but the cover could not be downloaded.',
+        'backup_unsafe_paths': 'Invalid backup: the ZIP contains files outside the allowed folders. Nothing was changed.',
         'notify_isbn_warn': 'Please enter an ISBN first!',
         'notify_api_success': 'API data loaded successfully!',
         'notify_api_fail': 'No traces found for this ISBN.',
@@ -844,23 +854,29 @@ TRANSLATIONS = {
 # =========================================================================
 # 2. RUNTIME SYSTEM VARIABLEN & HILFSFUNKTIONEN
 # =========================================================================
-aktuelle_sprache = 'de'
+def hole_sprache() -> str:
+    """Liefert die Sprache der aktuellen Browser-Session ('de' oder 'en').
 
-def t(key: str) -> str:
-    """Hilfsfunktion zum Holen des übersetzten Textes aus der jeweiligen Browser-Session."""
+    Die Sprache wird bewusst NICHT in einer globalen Variable gehalten, da alle
+    verbundenen Browser dasselbe Python-Modul teilen.
+    """
     try:
         # Hol die Sprache live aus der Session des aktuellen Browsers
         sprache = app.storage.user.get('aktuelle_sprache', 'de')
     except Exception:
         # Fallback, falls der Server startet und noch kein Browser verbunden ist
         sprache = 'de'
-        
-    # Sicherheits-Fallback: Falls aus irgendeinem Grund eine Sprache geladen wird, 
+
+    # Sicherheits-Fallback: Falls aus irgendeinem Grund eine Sprache geladen wird,
     # die nicht in TRANSLATIONS existiert (z.B. durch alte Cookies)
     if sprache not in TRANSLATIONS:
         sprache = 'de'
+    return sprache
 
-    return TRANSLATIONS[sprache].get(key, key)
+
+def t(key: str) -> str:
+    """Hilfsfunktion zum Holen des übersetzten Textes aus der jeweiligen Browser-Session."""
+    return TRANSLATIONS[hole_sprache()].get(key, key)
 
 
 # Zentrale Sprachübersetzungen für Buchsprachen
@@ -893,19 +909,20 @@ def format_book_language(lang_code: str) -> str:
     if not lang_code:
         return ""
     code_lower = lang_code.lower()
-    return LANGUAGES[aktuelle_sprache].get(code_lower, lang_code.upper())
+    return LANGUAGES[hole_sprache()].get(code_lower, lang_code.upper())
 
 
 def format_localized_date(date_str: str) -> str:
     """Wandelt YYYY-MM-DD in ein ausgeschriebenes, lokalisiertes Datum um."""
     if not date_str:
         return ""
+    sprache = hole_sprache()
     try:
         # Komplettes Datum: YYYY-MM-DD
         if len(date_str) == 10:
             dt = datetime.strptime(date_str, '%Y-%m-%d')
-            monat_name = MONTHS[aktuelle_sprache][dt.month]
-            if aktuelle_sprache == 'de':
+            monat_name = MONTHS[sprache][dt.month]
+            if sprache == 'de':
                 return f"{dt.day}. {monat_name} {dt.year}"  # 21. März 1999
             else:
                 return f"{monat_name} {dt.day}, {dt.year}"  # March 21, 1999
@@ -913,7 +930,7 @@ def format_localized_date(date_str: str) -> str:
         # Nur Jahr und Monat: YYYY-MM
         elif len(date_str) == 7:
             dt = datetime.strptime(date_str, '%Y-%m')
-            monat_name = MONTHS[aktuelle_sprache][dt.month]
+            monat_name = MONTHS[sprache][dt.month]
             return f"{monat_name} {dt.year}"
             
     except Exception:

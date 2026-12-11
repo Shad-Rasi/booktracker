@@ -58,17 +58,8 @@ btn_reset = None
 alle_buecher_cache = []
 gefilterte_buecher_cache = []
 
-REGAL_MEMORY = {
-    'shelf_page': 1,
-    'shelf_scroll': 0,
-    'search_text': '',
-    'filter_status': 'ALL',
-    'filter_format': 'ALL',
-    'filter_ownership': 'ALL',
-    'filter_location': 'ALL',
-    'filter_genre': 'ALL',  
-    'filter_sort': 'title_asc'
-}
+# HINWEIS: REGAL_MEMORY wird oben aus memory.py importiert und darf hier NICHT
+# neu angelegt werden – sonst schreiben Teile des Codes in ein anderes Dict als sie lesen.
 
 BUECHER_PRO_SEITE = 24  
 aktuelle_seite = 1
@@ -383,10 +374,12 @@ def hauptseite():
                 btn_reset.set_visibility(ist_ein_filter_aktiv())
 
             gespeicherter_scrollstand = REGAL_MEMORY['shelf_scroll']
+            REGAL_MEMORY['shelf_scroll'] = 0  # Scroll-Stand nur einmal verwenden
             if gespeicherter_scrollstand > 0:
                 await asyncio.sleep(0.1)
-                await ui.run_javascript(f'window.scrollTo(0, {gespeicherter_scrollstand});')
-            REGAL_MEMORY['shelf_scroll'] = 0
+                # Bewusst OHNE await: scrollTo liefert keinen Rückgabewert. Mit await wartet
+                # NiceGUI bis zu 1 s auf eine Antwort und wirft sonst einen TimeoutError.
+                ui.run_javascript(f'window.scrollTo(0, {gespeicherter_scrollstand});')
 
         ui.context.client.on_connect(initialisiere_scroll_stand)
 

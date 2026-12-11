@@ -342,7 +342,7 @@ def detailseite(b_id: int):
                         with ui.row().classes('w-full mt-2 p-3 bg-blue-50/50 dark:bg-slate-800 rounded border border-blue-100 dark:border-blue-900/50 items-center text-sm text-blue-800 dark:text-blue-300 font-medium no-wrap gap-1'):
                             ui.icon('layers').classes('text-blue-500 dark:text-blue-400 mr-1')
                             ui.label(f"{t('series_name')}:")
-                            ui.label(s_name).classes('cursor-pointer text-blue-600 dark:text-blue-400 hover:underline transition-all font-bold').on('click', lambda name=s_name: ui.navigate.to(f'/series/{name}')).tooltip(t('view_series') if 'view_series' in translations.TRANSLATIONS[translations.aktuelle_sprache] else 'Reihe anzeigen')
+                            ui.label(s_name).classes('cursor-pointer text-blue-600 dark:text-blue-400 hover:underline transition-all font-bold').on('click', lambda name=s_name: ui.navigate.to(f'/series/{name}')).tooltip(t('view_series') if 'view_series' in translations.TRANSLATIONS[translations.hole_sprache()] else 'Reihe anzeigen')
                             ui.label(f"({t('series_volume')} {s_num or 0})").classes('text-slate-500 dark:text-slate-400 pl-1')
 
                     ui.separator().classes('my-4 dark:bg-slate-700')

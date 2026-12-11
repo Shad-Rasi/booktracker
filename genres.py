@@ -27,7 +27,7 @@ def genres_uebersicht():
     with basis_layout('manage_genres'):
         # --- HEADER ---
         ui.label(t('manage_genres')).classes(f'text-2xl font-black mb-1 {text_title}')
-        ui.label(t('genre_subtitle') if 'genre_subtitle' in translations.TRANSLATIONS[translations.aktuelle_sprache] else "Stöbere in den verschiedenen Kategorien deiner Bibliothek.").classes(f'text-sm {text_sub} mb-6')
+        ui.label(t('genre_subtitle') if 'genre_subtitle' in translations.TRANSLATIONS[translations.hole_sprache()] else "Stöbere in den verschiedenen Kategorien deiner Bibliothek.").classes(f'text-sm {text_sub} mb-6')
 
         # Alle globalen Genres vorab aus der DB laden
         alle_genres = database.lade_alle_genres(layout.aktiver_user_id)
@@ -185,7 +185,7 @@ def genre_detailseite(genre_name: str):
                                         ui.label(f"{b_pages or '?'} {t('pages_short')}").classes(f'text-[10px] {text_sub}')
                                         
                                         if b_ownership == 'GIVEN_AWAY':
-                                            ui.label(t('ownership_given_away_short') if 'ownership_given_away_short' in translations.TRANSLATIONS[translations.aktuelle_sprache] else 'Weg').classes('text-[9px] text-red-500 dark:text-red-400 font-bold tracking-wide uppercase')
+                                            ui.label(t('ownership_given_away_short') if 'ownership_given_away_short' in translations.TRANSLATIONS[translations.hole_sprache()] else 'Weg').classes('text-[9px] text-red-500 dark:text-red-400 font-bold tracking-wide uppercase')
                         
                         with ui.row().classes('w-full mt-2 pt-1 px-1 border-t border-slate-200/10'):
                             badge_color = 'teal' if b_status == 'READ' else ('orange' if b_status == 'READING' else 'slate')

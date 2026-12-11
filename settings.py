@@ -35,6 +35,26 @@ def isbn_bereinigen(isbn_raw):
         return cleaned.upper()
     return None
 
+class ImportLogAnzeige:
+    """Kapselt das Log-Label des Imports: Setzen von .value aktualisiert den Text und scrollt nach oben.
+
+    Ersetzt den früheren Monkeypatch `type(label).value = property(...)`, der die Klasse
+    ui.label für die GESAMTE App verändert hat.
+    """
+    def __init__(self, label, scroll):
+        self._label = label
+        self._scroll = scroll
+
+    @property
+    def value(self):
+        return self._label.text
+
+    @value.setter
+    def value(self, neuer_text):
+        self._label.text = neuer_text
+        self._scroll.scroll_to(percent=0, duration=0.1)
+
+
 async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt_balken, log_view, aktueller_client):
     gesamtzahl = len(buecher_liste)
     erfolgreich, uebersprungen, fehler = 0, 0, 0
@@ -68,7 +88,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
             'title': import_buch['title'], 'subtitle': '', 'author': import_buch['author'],
             'translator': '', 'narrator': '', 'illustrator': '', 'editor': '',
             'isbn': isbn if isbn else '', 'isbn_10': '', 'publisher': '', 'published_date': '',
-            'language': translations.aktuelle_sprache, 'description': '', 'pages': 0,
+            'language': translations.hole_sprache(), 'description': '', 'pages': 0,
             'special': False, 'is_series': False, 'series_name': '', 'series_number': 0, 'location_id': None
         }
         
@@ -115,15 +135,18 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
 
         try:
             neue_id = database.speichere_buch_in_db(None, layout.aktiver_user_id, book_data, user_data)
+            if isbn:
+                existierende_isbns.add(str(isbn).strip())  # Duplikate innerhalb derselben Datei abfangen
             if neue_id and cover_url_to_download:
-                db_path_obj = getattr(database, 'DB_PATH', None)
-                if hasattr(database, 'lade_und_speichere_cover'):
-                    database.lade_und_speichere_cover(neue_id, cover_url_to_download)
-                else:
-                    database.lade_and_speichere_cover(neue_id, cover_url_to_download)
+                # Download im Thread, damit der Server während des Imports nicht blockiert
+                await asyncio.to_thread(database.lade_und_speichere_cover, neue_id, cover_url_to_download)
             erfolgreich += 1
             with aktueller_client:
                 log_view.value = f"🟢 [{aktuelle_nummer}/{gesamtzahl}] {book_data['title'][:50]}... ({quelle})\n" + log_view.value
+        except database.BuchExistiertBereits:
+            uebersprungen += 1
+            with aktueller_client:
+                log_view.value = f"🔵 [{aktuelle_nummer}/{gesamtzahl}] ISBN {isbn}: {t('import_log_skipped')}\n" + log_view.value
         except Exception as db_ex:
             fehler += 1
             with aktueller_client:
@@ -166,12 +189,8 @@ async def handle_upload(e, status_container, upload_element, is_dark):
             progress = ui.linear_progress(value=0.0, show_value=False, color='blue').classes('w-full mt-1')
             ui.label(t('import_live_protocol')).classes('text-xs font-bold mt-4 text-slate-500 dark:text-slate-400')
             with ui.scroll_area().classes('w-full h-64 p-3 bg-slate-950 dark:bg-black rounded-lg border border-slate-700/50 mt-1') as scroll:
-                log_box = ui.label('').classes('font-mono text-[11px] text-emerald-400 whitespace-pre-line leading-relaxed')
-            def set_value(neuer_text):
-                log_box.text = neuer_text
-                scroll.scroll_to(percent=0, duration=0.1)
-            log_box.value = ""
-            type(log_box).value = property(lambda self: self.text, lambda self, val: set_value(val))
+                log_label = ui.label('').classes('font-mono text-[11px] text-emerald-400 whitespace-pre-line leading-relaxed')
+            log_box = ImportLogAnzeige(log_label, scroll)
 
         # REPARIERT: Wir merken uns den Client fest, BEVOR der Task in den Hintergrund verschwindet
         aktueller_client = context.client
@@ -287,26 +306,55 @@ async def backup_einspielen(e):
         db_path_obj = getattr(database, 'DB_PATH', None)
         db_datei = str(db_path_obj) if db_path_obj else os.path.join('data', 'db2.db')
         data_dir = 'data'
+        # Nur in diese Ordner dürfen Mediendateien aus dem Backup geschrieben werden
+        erlaubte_ordner = [os.path.realpath(os.path.join(data_dir, o)) for o in ('covers', 'authors')]
+
+        def sicherer_zielpfad(rel_path):
+            """Liefert den absoluten Zielpfad oder None, falls er aus covers/ bzw. authors/ ausbricht (Zip-Slip)."""
+            ziel = os.path.realpath(os.path.join(data_dir, rel_path))
+            for ordner in erlaubte_ordner:
+                try:
+                    if ziel != ordner and os.path.commonpath([ordner, ziel]) == ordner:
+                        return ziel
+                except ValueError:  # z.B. anderes Laufwerk unter Windows
+                    pass
+            return None
+
         with zipfile.ZipFile(zip_buffer, 'r') as zip_file:
             dateien_im_zip = zip_file.namelist()
             if not any(f.endswith('.db') for f in dateien_im_zip):
                 ui.notify("Ungültiges Backup: Keine Datenbank-Datei (.db) im ZIP gefunden!", type='negative')
                 ui_log_lang('log_wrong_backup_data')
                 return
+
+            # 1. ERST alle Einträge prüfen, BEVOR irgendetwas gelöscht oder geschrieben wird
+            medien_dateien = []  # (zip_member, zielpfad)
+            for member in zip_file.infolist():
+                if not member.filename.startswith('media/') or member.is_dir():
+                    continue
+                rel_path = member.filename.replace('media/', '', 1)
+                ziel = sicherer_zielpfad(rel_path)
+                if ziel is None:
+                    ui.notify(t('backup_unsafe_paths'), type='negative')
+                    ui_log_lang('log_wrong_backup_data')
+                    return
+                medien_dateien.append((member, ziel))
+
+            # 2. Jetzt ist das Backup geprüft: alte Medien entfernen und alles einspielen
             for ordner in ['covers', 'authors']:
                 pfad = os.path.join(data_dir, ordner)
                 if os.path.exists(pfad): shutil.rmtree(pfad)
                 os.makedirs(pfad, exist_ok=True)
-            for member in zip_file.infolist():
-                if member.filename.endswith('.db'):
-                    with open(db_datei, 'wb') as f: f.write(zip_file.read(member.filename))
-                elif member.filename.startswith('media/'):
-                    rel_path = member.filename.replace('media/', '', 1)
-                    target_path = os.path.join(data_dir, rel_path)
-                    if member.is_dir(): os.makedirs(target_path, exist_ok=True)
-                    else:
-                        os.makedirs(os.path.dirname(target_path), exist_ok=True)
-                        with open(target_path, 'wb') as f: f.write(zip_file.read(member.filename))
+
+            db_member = next(m for m in zip_file.infolist() if m.filename.endswith('.db'))
+            with open(db_datei, 'wb') as f: f.write(zip_file.read(db_member.filename))
+
+            for member, ziel in medien_dateien:
+                os.makedirs(os.path.dirname(ziel), exist_ok=True)
+                with open(ziel, 'wb') as f: f.write(zip_file.read(member.filename))
+
+        # Ältere Backups auf den aktuellen Tabellenstand bringen (z.B. neue Tabelle app_settings)
+        database.init_db()
         ui.notify("🎉 Backup erfolgreich eingespielt! Bitte lade die Seite neu.", type='positive', duration=5)
         ui_log_lang('log_import_backup_data_successful')
     except Exception as ex:
@@ -332,16 +380,6 @@ def werksreset_ausfuehren():
         ui.notify(f"Fehler beim Werksreset: {str(e)}", type='negative')
         ui_log_lang('log_reset_error', error=str(e))
 
-
-# ==========================================
-# REPARIERT: BLOCKIERUNGSFREIES LOG-STREAMEN
-# ==========================================
-async def container_logs_streamen(log_label, scroll_element):
-    from logger import UI_LOG_BUFFER
-    while True:
-        log_label.text = "\n".join(UI_LOG_BUFFER)
-        scroll_element.scroll_to(percent=100, duration=0.2)
-        await asyncio.sleep(1.0)
 
 
 @ui.page('/settings')
@@ -694,8 +732,8 @@ def einstellungen_seite():
                         ui.label(t('api_main_desc')).classes(f'text-xs {text_sub} mb-4')
                     
                     async def api_umschalten():
-                        # Wir überschreiben direkt die globale Variable im api-Modul
-                        api.API_AKTIV = api_switch.value 
+                        # Dauerhaft in der DB speichern (übersteht Neustarts/Updates)
+                        api.setze_api_aktiv(api_switch.value)
                         ui.notify(t('api_status'), type='positive', duration=1)
                         ui_log_lang('log_api_status')
                     
@@ -705,7 +743,7 @@ def einstellungen_seite():
                             ui.label(t('api_desc')).classes('text-[11px] text-slate-400 leading-tight mt-0.5')
                         
                         api_switch = ui.switch(
-                            value=api.API_AKTIV,
+                            value=api.ist_api_aktiv(),
                             on_change=api_umschalten
                         ).props('color="blue"')
 
@@ -750,8 +788,15 @@ def einstellungen_seite():
                     with ui.scroll_area().classes('w-full h-96 p-4 bg-slate-950 dark:bg-black rounded-xl border border-slate-700/60 shadow-inner') as log_scroll:
                         live_log_box = ui.label(t('logs_loading_hint')).classes('font-mono text-[11px] text-emerald-400 whitespace-pre leading-relaxed')
                 
-                # Wir hängen den asynchronen Stream an das UI-Element
-                ui.timer(0.5, lambda: asyncio.create_task(container_logs_streamen(live_log_box, log_scroll)), once=True)
+                # ui.timer ist an diesen Browser-Client gebunden und stoppt automatisch,
+                # sobald der Tab geschlossen wird (früher: unendliche while-Schleife pro Besuch).
+                def logs_aktualisieren():
+                    neuer_text = "\n".join(UI_LOG_BUFFER)
+                    if live_log_box.text != neuer_text:
+                        live_log_box.text = neuer_text
+                        log_scroll.scroll_to(percent=100, duration=0.2)
+
+                ui.timer(1.0, logs_aktualisieren)
 
         # ==========================================
         # FOOTER (VERSION & ENTWICKLER)
@@ -760,7 +805,7 @@ def einstellungen_seite():
             ui.separator().classes('w-16 mb-2 opacity-50 dark:opacity-30')
             with ui.row().classes('items-center gap-1.5'):
                 ui.icon('code', size='xs')
-                ui.label('Booktracker v0.7.0')
+                ui.label('Booktracker v0.7.2')
             with ui.row().classes('items-center gap-1.5'):
                 ui.icon('copyright', size='xs')
                 ui.label('Developed by Shad-Rasi')

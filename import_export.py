@@ -50,7 +50,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
             'title': import_buch['title'], 'subtitle': '', 'author': import_buch['author'],
             'translator': '', 'narrator': '', 'illustrator': '', 'editor': '',
             'isbn': isbn if isbn else '', 'isbn_10': '', 'publisher': '', 'published_date': '',
-            'language': translations.aktuelle_sprache, 'description': '', 'pages': 0,
+            'language': translations.hole_sprache(), 'description': '', 'pages': 0,
             'special': False, 'is_series': False, 'series_name': '', 'series_number': 0, 'location_id': None
         }
         
