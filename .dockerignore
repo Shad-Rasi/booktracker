@@ -1,0 +1,23 @@
+# Nichts davon gehört ins Image. Docker beachtet die .gitignore NICHT,
+# deshalb hier explizit ausschließen.
+
+# Nutzdaten (Datenbank, Cover, Exporte) – kommen zur Laufzeit über das Volume /app/data
+data/
+
+# Lokale Secrets und Sessions
+.env
+.nicegui/
+
+# Git, CI, Entwicklungs- und Doku-Dateien
+.git/
+.github/
+.gitignore
+.dockerignore
+docker-compose*.yml
+Dockerfile
+screenshots/
+README.md
+
+# Python-Caches
+__pycache__/
+*.pyc

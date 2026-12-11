@@ -9,6 +9,21 @@ from pathlib import Path
 DB_PATH = Path("data/database.db")
 DB_PATH.parent.mkdir(exist_ok=True)
 
+
+class BuchExistiertBereits(Exception):
+    """Wird geworfen, wenn ein neues Buch mit einer bereits vorhandenen ISBN angelegt werden soll."""
+    def __init__(self, book_id):
+        super().__init__(f"Buch mit dieser ISBN existiert bereits (ID {book_id})")
+        self.book_id = book_id
+
+
+def _isbn_oder_none(isbn):
+    """Leere ISBNs als NULL speichern: UNIQUE erlaubt beliebig viele NULLs, aber nur einen Leerstring."""
+    if isbn is None:
+        return None
+    isbn = str(isbn).strip()
+    return isbn or None
+
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON;")  # Aktiviert Verknüpfungsschutz für relationale DBs
@@ -155,6 +170,14 @@ def init_db():
         )
         """)
         
+        # 11. Globale App-Einstellungen (z.B. ob die REST-API aktiv ist)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+        """)
+
         # Standard-User anlegen
         cursor.execute("SELECT COUNT(*) FROM users")
         if cursor.fetchone()[0] == 0:
@@ -175,6 +198,42 @@ def init_db():
             conn.commit()
         except sqlite3.OperationalError:
             pass
+
+        # Migration: Leere ISBNs auf NULL setzen, damit mehrere Bücher ohne ISBN möglich sind
+        cursor.execute("UPDATE books SET isbn_13 = NULL WHERE TRIM(isbn_13) = ''")
+        conn.commit()
+
+
+def hole_buch_durch_isbn(isbn):
+    """Liefert (id, title) des Buchs mit dieser ISBN-13 oder None."""
+    isbn = _isbn_oder_none(isbn)
+    if not isbn:
+        return None
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, title FROM books WHERE isbn_13 = ?", (isbn,))
+        return cursor.fetchone()
+
+
+def lade_app_setting(key, default=None):
+    """Liest eine globale (nicht benutzerspezifische) Einstellung."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+        row = cursor.fetchone()
+        return row[0] if row else default
+
+
+def speichere_app_setting(key, value):
+    """Speichert eine globale (nicht benutzerspezifische) Einstellung dauerhaft."""
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, str(value))
+        )
+        conn.commit()
+
 
 def get_user_id_by_name(username):
     """Holt die ID des ausgewählten Benutzers aus der Datenbank."""
@@ -273,14 +332,25 @@ def speichere_buch_in_db(active_id, user_id, book_data, user_data):
     """Fügt ein Buch mit allen erweiterten Metadaten hinzu oder aktualisiert es.
     
     Format, Besitzstatus und Menge sind jetzt global beim Buch gespeichert!
+
+    Wirft BuchExistiertBereits, wenn ein NEUES Buch mit einer bereits vorhandenen ISBN
+    angelegt werden soll (statt das vorhandene Buch stillschweigend zu überschreiben).
     """
+    isbn_13 = _isbn_oder_none(book_data.get('isbn'))
+
     with get_connection() as conn:
         cursor = conn.cursor()
-        
+
         if active_id is None:
+            if isbn_13:
+                cursor.execute("SELECT id FROM books WHERE isbn_13 = ?", (isbn_13,))
+                vorhanden = cursor.fetchone()
+                if vorhanden:
+                    raise BuchExistiertBereits(vorhanden[0])
+
             # 1. NEU: ownership, format und quantity direkt hier beim Erstellen mitgeben
             cursor.execute(
-                """INSERT OR IGNORE INTO books 
+                """INSERT INTO books
                    (title, subtitle, author, translator, narrator, illustrator, editor,
                     isbn_13, isbn_10, publisher, published_date, language, description,
                     pages, special, is_series, series_name, series_number, location_id,
@@ -288,15 +358,14 @@ def speichere_buch_in_db(active_id, user_id, book_data, user_data):
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (book_data['title'], book_data.get('subtitle'), book_data['author'],
                  book_data.get('translator'), book_data.get('narrator'), book_data.get('illustrator'), book_data.get('editor'),
-                 book_data['isbn'], book_data.get('isbn_10'), book_data.get('publisher'),
+                 isbn_13, book_data.get('isbn_10'), book_data.get('publisher'),
                  book_data.get('published_date'), book_data.get('language'), book_data.get('description'),
-                 book_data['pages'], book_data['special'], book_data['is_series'], 
+                 book_data['pages'], book_data['special'], book_data['is_series'],
                  book_data['series_name'], book_data['series_number'], book_data.get('location_id'),
                  user_data.get('ownership', 'OWNED'), user_data.get('format', 'PHYSICAL'), user_data.get('quantity', 1))
             )
-            # ID des Buches holen
-            cursor.execute("SELECT id FROM books WHERE isbn_13 = ?", (book_data['isbn'],))
-            book_id = cursor.fetchone()[0]
+            # ID des gerade angelegten Buches (NICHT über die ISBN suchen – die kann leer sein)
+            book_id = cursor.lastrowid
         else:
             book_id = active_id
             # 2. NEU: Auch beim Update die Werte in der 'books' Tabelle aktualisieren
@@ -309,9 +378,9 @@ def speichere_buch_in_db(active_id, user_id, book_data, user_data):
                    WHERE id = ?""",
                 (book_data['title'], book_data.get('subtitle'), book_data['author'],
                  book_data.get('translator'), book_data.get('narrator'), book_data.get('illustrator'), book_data.get('editor'),
-                 book_data['isbn'], book_data.get('isbn_10'), book_data.get('publisher'),
+                 isbn_13, book_data.get('isbn_10'), book_data.get('publisher'),
                  book_data.get('published_date'), book_data.get('language'), book_data.get('description'),
-                 book_data['pages'], book_data['special'], book_data['is_series'], 
+                 book_data['pages'], book_data['special'], book_data['is_series'],
                  book_data['series_name'], book_data['series_number'], book_data.get('location_id'),
                  user_data.get('ownership', 'OWNED'), user_data.get('format', 'PHYSICAL'), user_data.get('quantity', 1), book_id)
             )

@@ -148,16 +148,18 @@ def autor_detailseite(author_id: int):
                                     api_data = await book_api.hole_autoren_metadaten_async(a_name, isbn_liste=autoren_isbns)
                                     
                                     if api_data:
-                                        database.aktualisiere_autor_in_db(
-                                            a_id, api_data['bio'], api_data['birth_date'], 
+                                        # Im Thread, da hier synchron ein Autorenbild heruntergeladen wird
+                                        await asyncio.to_thread(
+                                            database.aktualisiere_autor_in_db,
+                                            a_id, api_data['bio'], api_data['birth_date'],
                                             api_data['death_date'], api_data['image_url']
                                         )
                                         ui.notify('Autorendaten erfolgreich aktualisiert! 🎉', type='positive')
-                                        ui_log_lang('log_author_data_saved', author=b_author)
+                                        ui_log_lang('log_author_data_saved', author=a_name)
                                         profil_kopf_refresh.refresh()
                                     else:
                                         ui.notify('Keine Daten auf isbn.de oder Open Library gefunden.', type='warning')
-                                        ui_log_lang('log_author_data_save_error', author=b_author)
+                                        ui_log_lang('log_author_data_save_error', author=a_name)
 
                                 ui.button(icon='auto_fix_high', on_click=api_abruf_starten) \
                                     .props('round flat dense').classes('text-blue-500 dark:text-blue-400')
@@ -172,15 +174,16 @@ def autor_detailseite(author_id: int):
                                         bio_input = ui.textarea(label=t('author_bio'), value=a_bio or '').classes('w-full').props(f'rows=5 {dark_prop_fresh}')
                                         
                                         async def daten_speichern():
-                                            database.aktualisiere_autor_in_db(
-                                                a_id, 
+                                            await asyncio.to_thread(
+                                                database.aktualisiere_autor_in_db,
+                                                a_id,
                                                 bio_input.value.strip(), 
                                                 birth_input.value.strip(), 
                                                 death_input.value.strip(), 
                                                 img_input.value.strip() if img_input.value else None
                                             )
                                             ui.notify(t('notify_author_updated'), type='positive')
-                                            ui_log_lang('log_author_data_updated', author=b_author)
+                                            ui_log_lang('log_author_data_updated', author=a_name)
                                             edit_dialog.close()
                                             profil_kopf_refresh.refresh()
 
@@ -193,7 +196,7 @@ def autor_detailseite(author_id: int):
                                 ui.button(icon='edit', on_click=manuelles_editieren) \
                                     .props('round flat dense').classes('text-slate-500 dark:text-slate-400')
                         
-                        sprache = translations.aktuelle_sprache
+                        sprache = translations.hole_sprache()
                         f_birth = formatiere_lebensdatum(a_birth, sprache)
                         f_death = formatiere_lebensdatum(a_death, sprache)
                         
