@@ -196,12 +196,13 @@ def hole_buecher_nach_genre(user_id, genre_name):
                 b.id, b.title, b.subtitle, b.author, b.translator, b.narrator, b.illustrator, 
                 b.editor, b.isbn_13, b.isbn_10, b.publisher, b.published_date, b.language, 
                 b.description, b.pages, b.special, b.is_series, b.series_name, b.series_number, b.location_id,
-                ub.status, ub.rating, b.format, b.ownership, b.quantity, l.name
+                COALESCE(ub.status, 'UNREAD'), ub.rating, b.format, b.ownership, b.quantity, l.name
             FROM books b
             JOIN book_genres bg ON b.id = bg.book_id
-            JOIN genres g ON bg.genre_id = g.id
-            JOIN user_books ub ON b.id = ub.book_id
+            JOIN genres g ON bg.genre_id = g.id AND g.user_id = ?
+            -- LEFT JOIN: auch Bücher zeigen, die ein anderer Nutzer angelegt hat
+            LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
             LEFT JOIN locations l ON b.location_id = l.id
-            WHERE ub.user_id = ? AND g.name = ?
-        """, (user_id, genre_name))
+            WHERE g.name = ?
+        """, (user_id, user_id, genre_name))
         return cursor.fetchall()

@@ -1136,18 +1136,21 @@ def aktualisiere_buch_genres(book_id, genre_namen_liste, user_id):
             return False
         
 def hole_genre_verteilung_stats(user_id):
-    """Holt die Anzahl der Bücher pro Genre für die Statistik-Charts."""
+    """Holt die Anzahl der Bücher pro Genre für die Statistik-Charts.
+
+    Genres gehören einem Nutzer, Bücher allen. Deshalb KEIN Join auf user_books –
+    der hätte Bücher ausgeblendet, die ein anderer Nutzer angelegt hat.
+    """
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
             SELECT g.name, COUNT(bg.book_id) as anzahl
             FROM genres g
             JOIN book_genres bg ON g.id = bg.genre_id
-            JOIN user_books ub ON bg.book_id = ub.book_id
-            WHERE g.user_id = ? AND ub.user_id = ?
+            WHERE g.user_id = ?
             GROUP BY g.id
             ORDER BY anzahl DESC
-        """, (user_id, user_id))
+        """, (user_id,))
         return cursor.fetchall()
         
 def hole_zufaelliges_buch_vorschlag(user_id, genre_name=None):
@@ -1159,28 +1162,28 @@ def hole_zufaelliges_buch_vorschlag(user_id, genre_name=None):
     with get_connection() as conn:
         cursor = conn.cursor()
         
-        # 1. BASIS-QUERY: Wir holen NUR strikt UNGELESENE Bücher
+        # 1. BASIS-QUERY: Wir holen NUR strikt UNGELESENE Bücher.
+        # LEFT JOIN: Bücher, die ein anderer Nutzer angelegt hat, haben für diesen Nutzer
+        # (noch) keinen user_books-Eintrag – sie gelten als ungelesen und dürfen gezogen werden.
         query = """
             SELECT b.id, b.title, b.is_series, b.series_name
             FROM books b
-            JOIN user_books ub ON b.id = ub.book_id
+            LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
         """
         params = [user_id]
-        
+
         if genre_name and genre_name != 'ALL':
             query += """
                 JOIN book_genres bg ON b.id = bg.book_id
-                JOIN genres g ON bg.genre_id = g.id
-                WHERE ub.user_id = ? 
-                  AND ub.status = 'UNREAD' -- KORRIGIERT: Nur noch komplett ungelesene!
+                JOIN genres g ON bg.genre_id = g.id AND g.user_id = ?
+                WHERE COALESCE(ub.status, 'UNREAD') = 'UNREAD'
                   AND b.ownership IN ('OWNED', 'BORROWED')
                   AND g.name = ?
             """
-            params.append(genre_name)
+            params.extend([user_id, genre_name])
         else:
             query += """
-                WHERE ub.user_id = ? 
-                  AND ub.status = 'UNREAD' -- KORRIGIERT: Nur noch komplett ungelesene!
+                WHERE COALESCE(ub.status, 'UNREAD') = 'UNREAD'
                   AND b.ownership IN ('OWNED', 'BORROWED')
             """
             
@@ -1197,10 +1200,10 @@ def hole_zufaelliges_buch_vorschlag(user_id, genre_name=None):
         # 3. REIHEN-LOGIK: Wenn das Buch zu einer Reihe gehört, prüfen wir die Reihenfolge
         if is_series and series_name:
             cursor.execute("""
-                SELECT b.id, b.title, b.series_number, ub.status
+                SELECT b.id, b.title, b.series_number, COALESCE(ub.status, 'UNREAD')
                 FROM books b
-                JOIN user_books ub ON b.id = ub.book_id
-                WHERE ub.user_id = ? AND b.series_name = ?
+                LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
+                WHERE b.series_name = ?
                 ORDER BY CAST(b.series_number AS REAL) ASC, b.series_number ASC
             """, (user_id, series_name))
             reihen_buecher = cursor.fetchall()
