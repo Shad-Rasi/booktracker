@@ -1,21 +1,25 @@
+# Alle Versionen sind bewusst FEST angegeben (==). Ohne feste Versionen holt jeder
+# neue Docker-Build automatisch die neueste Version – so ist z.B. mit NiceGUI 4.x
+# plötzlich httpx weggefallen und die App startete nicht mehr.
+# Updates also gezielt hier hochsetzen und danach testen.
+# Getesteter Stand: 2026-12-13.
+
 # Das Web-Framework für unsere UI (Slick, modern und responsives Layout ab Werk)
-nicegui>=1.4.0
+# Mindestens 2.13 nötig (ui.navigate.history für Filter in der URL)
+nicegui==4.2.0
 
 # Für die HTTP-Abfragen an die Google-Books- und OpenLibrary-APIs
-requests>=2.31.0
+requests==2.34.2
 
 # Asynchrone HTTP-Abfragen (book_api.py, database.py). Muss explizit stehen:
 # Neuere NiceGUI-Versionen (ab 4.x) bringen httpx nicht mehr automatisch mit.
-httpx>=0.27.0
-
-# Datenbank-Treiber für SQLite (In Python eigentlich integriert, hier zur Sicherheit)
-pysqlite3-binary; platform_system=="Linux"
+httpx==0.29.0
 
 # Zur Bildersuche
-beautifulsoup4
+beautifulsoup4==4.15.0
 
 # Datenexport als PDF
-weasyprint
+weasyprint==70.0
 
 # API zur Verwendung in zB Homeassistant
-fastapi>=0.110.0
+fastapi==0.167.0
