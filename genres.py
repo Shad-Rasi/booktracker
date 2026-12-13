@@ -7,15 +7,12 @@ from layout import basis_layout
 import translations
 from translations import t
 
-# Globale Variable für den Suchtext im RAM
-genre_suchtext = ""
-
 @ui.page('/genres')
 def genres_uebersicht():
     """Zeigt das saubere Genre-Grid mit Live-Suche ohne Fallbacks und ohne Formatzeile."""
-    global genre_suchtext
-    genre_suchtext = ""  # Bei jedem Laden der Seite die Suche zurücksetzen
-    
+    # Suchtext gehört nur zu DIESEM Seitenaufruf (früher global und damit zwischen allen Browsern geteilt)
+    such_zustand = {'text': ''}
+
     user_ui = database.lade_user_settings(layout.aktiver_user_id)
     is_dark = user_ui['dark_mode']
     
@@ -58,15 +55,14 @@ def genres_uebersicht():
         with ui.card().classes('w-full p-4 bg-slate-100 dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 mb-6'):
             suchfeld = ui.input(
                 placeholder=t('search'), 
-                value=genre_suchtext, 
+                value=such_zustand['text'],
                 on_change=lambda e: filter_genres_live(e.value)
             ).classes('w-full px-1').props(f'clearable icon=search outlined {"dark" if is_dark else ""}')
 
         # --- REFRESHABLE GRID ---
         @ui.refreshable
         def grid_rendern():
-            global genre_suchtext
-            such_begriff = genre_suchtext.lower().strip()
+            such_begriff = such_zustand['text'].lower().strip()
             
             # Genres basierend auf der Suche filtern
             gefilterte_genres = [
@@ -103,8 +99,7 @@ def genres_uebersicht():
                             ui.badge(f"{anzahl} {text_buecher}", color='blue').classes('text-[9px] px-1.5 py-0.5')
 
         def filter_genres_live(wert):
-            global genre_suchtext
-            genre_suchtext = wert if wert else ""
+            such_zustand['text'] = wert if wert else ""
             grid_rendern.refresh()
 
         grid_rendern()

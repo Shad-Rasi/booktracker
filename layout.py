@@ -8,21 +8,22 @@ import translations
 from translations import t
 from logger import ui_log_lang
 
-# Globale Referenz für das Vorschlagsmodal, damit andere Module es öffnen können
-_letztes_vorschlag_modal = None
+# Das Vorschlags-Modal wird pro Seitenaufruf in app.storage.client abgelegt (NICHT global),
+# sonst würde ein Klick in Browser A das Modal von Browser B öffnen.
+_VORSCHLAG_MODAL_KEY = 'vorschlag_modal'
 
 
 def global_vorschlag_modal_oeffnen():
-    """Erlaubt es anderen Modulen (z.B. der Buch-Detailseite), das Würfel-Modal direkt zu triggern."""
-    global _letztes_vorschlag_modal
-    if _letztes_vorschlag_modal:
-        _letztes_vorschlag_modal.open()
+    """Erlaubt es anderen Modulen (z.B. Schnell-Log), das Würfel-Modal der AKTUELLEN Seite zu öffnen."""
+    eintrag = app.storage.client.get(_VORSCHLAG_MODAL_KEY)
+    if eintrag:
+        modal, ergebnis_container = eintrag
+        ergebnis_container.clear()
+        modal.open()
 
 
 def vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_modal_main, select_modal_prop):
     """Erstellt das Vorschlags-Modal separat, um Scope-Probleme zu vermeiden."""
-    global _letztes_vorschlag_modal
-
     with ui.dialog().classes('w-full max-w-md') as vorschlag_modal, ui.card().classes(f'w-full p-6 gap-4 {bg_modal_card}'):
         ui.label(t('book_suggestion_title')).classes(f'text-lg font-bold {text_modal_main} mb-1')
         
@@ -75,7 +76,7 @@ def vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_moda
             ui.button(t('cancel'), on_click=vorschlag_modal.close).classes('text-slate-500').props('flat')
             ui.button(t('roll_book'), on_click=vorschlag_generieren).classes('bg-blue-600 text-white px-4')
 
-    _letztes_vorschlag_modal = vorschlag_modal
+    app.storage.client[_VORSCHLAG_MODAL_KEY] = (vorschlag_modal, ergebnis_container)
     return vorschlag_modal, ergebnis_container
 
 
@@ -169,25 +170,8 @@ def quick_log_modal():
     log_dialog.open()
 
 
-def navigation_regal_klick():
-    from memory import REGAL_MEMORY
-    
-    REGAL_MEMORY['shelf_page'] = 1
-    REGAL_MEMORY['search_text'] = ''
-    REGAL_MEMORY['filter_status'] = 'ALL'
-    REGAL_MEMORY['filter_format'] = 'ALL'
-    REGAL_MEMORY['filter_ownership'] = 'ALL'
-    REGAL_MEMORY['filter_location'] = 'ALL'
-    REGAL_MEMORY['filter_genre'] = 'ALL'
-    REGAL_MEMORY['filter_sort'] = 'title_asc'
-
-    ui.navigate.to('/')
-
-
 @contextmanager
 def basis_layout(titel_key: str = None):
-    global _letztes_vorschlag_modal
-    
     # 1. Den Header remote-user aus dem HTTP-Request fischen
     try:
         request = ui.context.client.request
@@ -285,13 +269,18 @@ def basis_layout(titel_key: str = None):
         ('settings', 'settings', '/settings')
     ]
 
+    # Vorschlags-Modal EINMAL pro Seite erstellen; Desktop- und Mobil-Button nutzen dasselbe
+    if user_ui.get('buch_vorschlag_aktiv', False):
+        vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_modal_main, select_modal_prop)
+
     with ui.element('div').classes('w-full desktop-nav').style('display: none;'):
         with ui.element('header').classes('w-full bg-slate-800 text-white p-4 flex flex-row justify-between items-center shadow-md z-[100] fixed top-0 left-0 right-0'):
             with ui.row().classes('gap-6 font-medium items-center'):
                 with ui.link('', '/').classes('flex items-center no-underline hover:opacity-80 transition-opacity nav-title-zone'):
                     ui.image('/static/favicon.png').classes('w-10 h-10 rounded-md object-cover shadow-sm bg-white p-0.5 mr-2')
 
-                ui.link(t('my_shelf'), '#').classes('text-white hover:text-slate-300 no-underline text-lg').on('click', navigation_regal_klick)
+                # "/" ohne Parameter = Regal mit zurückgesetzten Filtern (Filter stehen in der URL)
+                ui.link(t('my_shelf'), '/').classes('text-white hover:text-slate-300 no-underline text-lg')
                 ui.link(t('authors'), '/authors').classes('text-white hover:text-slate-300 no-underline text-lg')
                 ui.link(t('series'), '/series').classes('text-white hover:text-slate-300 no-underline text-lg')
                 ui.link(t('genres'), '/genres').classes('text-white hover:text-slate-300 no-underline text-lg')
@@ -301,10 +290,7 @@ def basis_layout(titel_key: str = None):
             
             with ui.row().classes('items-center gap-4'):
                 if user_ui.get('buch_vorschlag_aktiv', False):
-                    # HIER DIE KORREKTUR: Ausgelagerte Funktion aufrufen
-                    v_modal, e_container = vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_modal_main, select_modal_prop)
-
-                    ui.button(icon='casino', on_click=lambda: [e_container.clear(), v_modal.open()]) \
+                    ui.button(icon='casino', on_click=global_vorschlag_modal_oeffnen) \
                         .props('round flat dense size=md') \
                         .classes('text-blue-400 hover:bg-slate-700') \
                         .tooltip(t('roll_book'))
