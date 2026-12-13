@@ -47,7 +47,7 @@ def genres_uebersicht():
             cover_url = "/covers/placeholder.jpg"
             if buecher_in_genre:
                 zufaelliges_buch = random.choice(buecher_in_genre)
-                cover_url = database.hole_cover_url(zufaelliges_buch[0])
+                cover_url = database.hole_cover_url(zufaelliges_buch['id'])
             
             sitzung_cover_cache[g_name] = cover_url
 
@@ -121,7 +121,7 @@ def genre_detailseite(genre_name: str):
             .props('flat dense').classes('text-slate-500 dark:text-slate-400 mb-4')
             
         genre_buecher = hole_buecher_nach_genre(layout.aktiver_user_id, genre_name)
-        genre_buecher.sort(key=lambda x: (x[1] or "").lower())
+        genre_buecher.sort(key=lambda x: (x['title'] or "").lower())
 
         with ui.row().classes('items-center gap-2 mb-6'):
             ui.icon('local_offer', size='md').classes('text-blue-500 dark:text-blue-400')
@@ -134,12 +134,12 @@ def genre_detailseite(genre_name: str):
 
         with ui.grid().classes('w-full grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6'):
             for b in genre_buecher:
-                b_id, b_title, b_author = b[0], b[1], b[3]
-                b_pages = b[14]
-                
-                b_status = b[20] or 'UNREAD'
-                b_rating = b[21]
-                b_ownership = b[23] or 'OWNED'
+                b_id, b_title, b_author = b['id'], b['title'], b['author']
+                b_pages = b['pages']
+
+                b_status = b['status'] or 'UNREAD'
+                b_rating = b['rating']
+                b_ownership = b['ownership'] or 'OWNED'
                 
                 if b_ownership == 'GIVEN_AWAY':
                     card_style = 'border: 1px dashed #ef4444;'
@@ -196,7 +196,8 @@ def hole_buecher_nach_genre(user_id, genre_name):
                 b.id, b.title, b.subtitle, b.author, b.translator, b.narrator, b.illustrator, 
                 b.editor, b.isbn_13, b.isbn_10, b.publisher, b.published_date, b.language, 
                 b.description, b.pages, b.special, b.is_series, b.series_name, b.series_number, b.location_id,
-                COALESCE(ub.status, 'UNREAD'), ub.rating, b.format, b.ownership, b.quantity, l.name
+                COALESCE(ub.status, 'UNREAD') AS status, ub.rating, b.format, b.ownership, b.quantity,
+                l.name AS location_name
             FROM books b
             JOIN book_genres bg ON b.id = bg.book_id
             JOIN genres g ON bg.genre_id = g.id AND g.user_id = ?

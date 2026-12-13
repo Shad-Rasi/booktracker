@@ -27,6 +27,8 @@ def _isbn_oder_none(isbn):
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.execute("PRAGMA foreign_keys = ON;")  # Aktiviert Verknüpfungsschutz für relationale DBs
+    # Zeilen lassen sich per Spaltenname lesen (b['title']) – Index und Entpacken funktionieren weiterhin
+    conn.row_factory = sqlite3.Row
     return conn
 
 def init_db():
@@ -212,7 +214,7 @@ ANZAHL_SICHERUNGEN = 5  # ältere automatische Sicherungen werden gelöscht
 
 def _spalte_existiert(cursor, tabelle, spalte):
     cursor.execute(f"PRAGMA table_info({tabelle})")
-    return any(row[1] == spalte for row in cursor.fetchall())
+    return any(row['name'] == spalte for row in cursor.fetchall())
 
 
 def _migration_1_altbestand(cursor):
@@ -445,18 +447,23 @@ def loesche_user_aus_db(user_id):
 
 
 def lade_buecher_aus_db(user_id):
-    """Holt die Liste aller Bücher inklusive der neuen globalen Details und User-Stati."""
+    """Holt die Liste aller Bücher inklusive der globalen Details und des Nutzerstatus.
+
+    Zugriff per Spaltenname, z.B. b['title'], b['status'], b['location_name'].
+    status/rating sind None, wenn der Nutzer (noch) keinen Eintrag hat;
+    started_at/finished_at stammen aus dem neuesten Lesedurchgang.
+    """
     with get_connection() as conn:
         cursor = conn.cursor()
         query = '''
-            SELECT 
-                b.id, b.title, b.author, b.isbn_13, b.pages, 
+            SELECT
+                b.id, b.title, b.author, b.isbn_13, b.pages,
                 ub.status, ub.rating, b.special,
-                b.is_series, b.series_name, b.series_number, 
+                b.is_series, b.series_name, b.series_number,
                 ub.started_at, ub.finished_at,
                 b.subtitle, b.translator, b.narrator, b.illustrator, b.editor,
                 b.isbn_10, b.publisher, b.published_date, b.language, b.description,
-                b.format, b.ownership, b.quantity, b.location_id, l.name
+                b.format, b.ownership, b.quantity, b.location_id, l.name AS location_name
             FROM books b
             LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
             LEFT JOIN locations l ON b.location_id = l.id
@@ -740,7 +747,7 @@ def _neuester_zyklus(cursor, user_id, book_id):
 def _status_synchronisieren(cursor, user_id, book_id):
     """Leitet den Buchstatus aus dem neuesten Durchgang ab und schreibt ihn nach user_books."""
     zyklus = _neuester_zyklus(cursor, user_id, book_id)
-    status, start, ende = (zyklus[1], zyklus[2], zyklus[3]) if zyklus else ('UNREAD', None, None)
+    status, start, ende = (zyklus['status'], zyklus['started_at'], zyklus['finished_at']) if zyklus else ('UNREAD', None, None)
     cursor.execute("INSERT OR IGNORE INTO user_books (user_id, book_id, status, rating) VALUES (?, ?, 'UNREAD', 0)",
                    (user_id, book_id))
     cursor.execute("UPDATE user_books SET status = ?, started_at = ?, finished_at = ? WHERE user_id = ? AND book_id = ?",
@@ -771,8 +778,8 @@ def _lesestatus_anwenden(cursor, user_id, book_id, status, start=None, ende=None
                               ORDER BY id DESC LIMIT 1""", (user_id, book_id)).fetchone()
     offen_id = offen[0] if offen else None
     neuester = _neuester_zyklus(cursor, user_id, book_id)
-    abgebrochen_id = neuester[0] if neuester and neuester[1] == 'ABANDONED' else None
-    beendet_id = neuester[0] if neuester and neuester[1] in ('READ', 'ABANDONED') else None
+    abgebrochen_id = neuester['id'] if neuester and neuester['status'] == 'ABANDONED' else None
+    beendet_id = neuester['id'] if neuester and neuester['status'] in ('READ', 'ABANDONED') else None
 
     def daten_setzen(cycle_id):
         if start is not None:
@@ -801,7 +808,7 @@ def _lesestatus_anwenden(cursor, user_id, book_id, status, start=None, ende=None
             if start is not None:
                 cursor.execute("UPDATE reading_cycles SET started_at = ? WHERE id = ?", (start or None, ziel))
         elif neuester:  # schon gelesen: nur die Daten des letzten Durchgangs anpassen
-            daten_setzen(neuester[0])
+            daten_setzen(neuester['id'])
         else:
             cursor.execute("""INSERT INTO reading_cycles (user_id, book_id, status, started_at, finished_at)
                               VALUES (?, ?, 'READ', ?, ?)""",
@@ -895,7 +902,7 @@ def hole_aktuelle_lesezeiten(user_id, book_id):
         zyklus = _neuester_zyklus(conn.cursor(), user_id, book_id)
         if not zyklus:
             return None, None, None
-        return zyklus[2], zyklus[3], zyklus[1]
+        return zyklus['started_at'], zyklus['finished_at'], zyklus['status']
 
 def schliesse_aktiven_zyklus_ab(user_id, book_id, end_datum=None):
     """Schließt den offenen Durchgang als gelesen ab (Buchstatus wird READ)."""
@@ -963,7 +970,7 @@ def hole_kalender_daten_fuer_user(user_id):
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT rl.log_date, b.title, rl.pages_read, b.id, rc.id, rl.progress_page -- <-- HIER progress_page ERGÄNZT
+            SELECT rl.log_date, b.title, rl.pages_read, b.id AS book_id, rc.id AS cycle_id, rl.progress_page
             FROM reading_logs rl
             JOIN reading_cycles rc ON rl.cycle_id = rc.id
             JOIN books b ON rc.book_id = b.id
@@ -1050,7 +1057,7 @@ def loesche_reading_cycle_aus_db(cycle_id):
             # Gekoppelte Logs fliegen dank FOREIGN KEY (ON DELETE CASCADE) automatisch raus
             cursor.execute("DELETE FROM reading_cycles WHERE id = ?", (cycle_id,))
             if row:
-                _status_synchronisieren(cursor, row[0], row[1])  # Buchstatus folgt dem nun neuesten Durchgang
+                _status_synchronisieren(cursor, row['user_id'], row['book_id'])  # Buchstatus folgt dem nun neuesten Durchgang
             conn.commit()
             return True
         except Exception as e:
@@ -1160,10 +1167,10 @@ def lade_user_settings(user_id):
             
             # Mapping für die Rückgabe
             return {
-                'dark_mode': bool(row[0]) if row else False,
-                'view_mode': row[1] if row and row[1] else 'PAGINATED',
-                'buch_vorschlag_aktiv': bool(row[2]) if row and row[2] else False,
-                'api_priority': row[3] if row and row[3] else 'isbn_de,google_books'  # NEU
+                'dark_mode': bool(row['dark_mode']) if row else False,
+                'view_mode': row['view_mode'] if row and row['view_mode'] else 'PAGINATED',
+                'buch_vorschlag_aktiv': bool(row['buch_vorschlag_aktiv']) if row else False,
+                'api_priority': row['api_priority'] if row and row['api_priority'] else 'isbn_de,google_books'
             }
     except Exception as e:
         print(f"Fehler in lade_user_settings für User {user_id}: {str(e)}")

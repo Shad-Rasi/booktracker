@@ -70,9 +70,9 @@ async def get_stats(api_key: str = Security(get_api_key)):
 
         for r in rows:
             # Für die globale Zählung merken
-            gesamt_buecher_set.add(r[0])
-            if r[5] == 'READING':
-                reading_books.append(r[1])
+            gesamt_buecher_set.add(r['id'])
+            if r['status'] == 'READING':
+                reading_books.append(r['title'])
 
         # Gelesen = abgeschlossene Durchgänge (zweimal gelesen zählt doppelt), sortiert nach Enddatum
         beendete = database.lade_durchgaenge_fuer_user(u_id, nur_gelesen=True)

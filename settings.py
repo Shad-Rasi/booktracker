@@ -61,7 +61,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
     erfolgreich, uebersprungen, fehler = 0, 0, 0
     
     alle_user_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
-    existierende_isbns = {str(b[3]).strip() for b in alle_user_buecher if b[3]}
+    existierende_isbns = {str(b['isbn_13']).strip() for b in alle_user_buecher if b['isbn_13']}
     
     with aktueller_client:
         log_view.value = f"🚀 === {t('import_log_start')} ===\n\n"
@@ -234,21 +234,23 @@ def exportiere_buecher():
                 letztes_ende[d['book_id']] = max(d['finished_at'], letztes_ende.get(d['book_id'], ''))
 
         for b in buecher_daten:
-            db_end = letztes_ende.get(b[0], "")
+            b_id = b['id']
+            db_end = letztes_ende.get(b_id, "")
             date_read = db_end.replace('-', '/') if db_end else ""
-            status_db = b[5] or 'UNREAD'
+            status_db = b['status'] or 'UNREAD'
             # Goodreads kennt kein "abgebrochen": dann zählt, ob es schon einmal gelesen wurde
             if status_db == 'ABANDONED':
-                status_db = 'READ' if anzahl_gelesen[b[0]] else 'UNREAD'
+                status_db = 'READ' if anzahl_gelesen[b_id] else 'UNREAD'
             status_mapping = {'READ': 'read', 'READING': 'currently-reading', 'UNREAD': 'to-read'}
             exclusive_shelf = status_mapping.get(status_db, 'to-read')
-            fmt_db = b[23] or 'PHYSICAL'
+            fmt_db = b['format'] or 'PHYSICAL'
             fmt_mapping = {'PHYSICAL': 'Paperback', 'EBOOK': 'ebook', 'AUDIOBOOK': 'Audiobook'}
             binding = fmt_mapping.get(fmt_db, 'Paperback')
-            isbn13_raw = str(b[3]).strip() if b[3] else ""
+            isbn13_raw = str(b['isbn_13']).strip() if b['isbn_13'] else ""
             isbn13_formatted = f'="{isbn13_raw}"' if isbn13_raw else ""
+            erscheinungsjahr = b['published_date'][:4] if b['published_date'] else ""
 
-            ownership_db = b[24] if len(b) > 24 else 'OWNED'
+            ownership_db = b['ownership'] or 'OWNED'
             
             owned_status = "0" if ownership_db == 'GIVEN_AWAY' else "1"
             owned_notes = "Weggegeben" if ownership_db == 'GIVEN_AWAY' else ""
@@ -257,11 +259,11 @@ def exportiere_buecher():
                 owned_notes = "Verliehen"
 
             row = [
-                b[0], b[1], b[2] if b[2] else "Unbekannt", "", "", b[18] if b[18] else "", isbn13_formatted,
-                b[6] if b[6] is not None else 0, "0.0", b[19] if b[19] else "", binding, b[4] if b[4] else 0,
-                b[20][:4] if b[20] else "", b[20][:4] if b[20] else "", date_read, heute_slash, "", "", exclusive_shelf,
-                b[22] if b[22] else "", "", "", str(anzahl_gelesen[b[0]]),
-                b[25] if b[25] is not None else 1,
+                b_id, b['title'], b['author'] or "Unbekannt", "", "", b['isbn_10'] or "", isbn13_formatted,
+                b['rating'] if b['rating'] is not None else 0, "0.0", b['publisher'] or "", binding, b['pages'] or 0,
+                erscheinungsjahr, erscheinungsjahr, date_read, heute_slash, "", "", exclusive_shelf,
+                b['description'] or "", "", "", str(anzahl_gelesen[b_id]),
+                b['quantity'] if b['quantity'] is not None else 1,
                 owned_status,
                 "", 
                 owned_notes,
@@ -816,7 +818,7 @@ def einstellungen_seite():
             ui.separator().classes('w-16 mb-2 opacity-50 dark:opacity-30')
             with ui.row().classes('items-center gap-1.5'):
                 ui.icon('code', size='xs')
-                ui.label('Booktracker v0.7.2')
+                ui.label('Booktracker v0.8.0')
             with ui.row().classes('items-center gap-1.5'):
                 ui.icon('copyright', size='xs')
                 ui.label('Developed by Shad-Rasi')

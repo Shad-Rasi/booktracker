@@ -22,11 +22,11 @@ def reihen_uebersicht():
         
         reihen_dict = {}
         for b in alle_buecher:
-            b_id = b[0]
-            is_series = bool(b[8])
-            s_name = b[9]
-            author = b[2] or t('unknown_author')
-            s_num = b[10] if b[10] is not None else 999
+            b_id = b['id']
+            is_series = bool(b['is_series'])
+            s_name = b['series_name']
+            author = b['author'] or t('unknown_author')
+            s_num = b['series_number'] if b['series_number'] is not None else 999
             
             if is_series and s_name and s_name.strip():
                 s_name_clean = s_name.strip()
@@ -125,16 +125,16 @@ def reihen_detailseite(series_name: str):
         reihen_buecher = []
         
         for b in alle_buecher:
-            if bool(b[8]) and b[9] and b[9].strip().lower() == series_name.strip().lower():
+            if bool(b['is_series']) and b['series_name'] and b['series_name'].strip().lower() == series_name.strip().lower():
                 reihen_buecher.append(b)
-                
-        reihen_buecher.sort(key=lambda x: x[10] if x[10] is not None else 999)
+
+        reihen_buecher.sort(key=lambda x: x['series_number'] if x['series_number'] is not None else 999)
 
         # --- HEADER ---
         ui.label(series_name).classes(f'text-3xl font-black mb-1 {text_main}')
         
         if reihen_buecher:
-            autor_name = reihen_buecher[0][2] or t('unknown_author')
+            autor_name = reihen_buecher[0]['author'] or t('unknown_author')
             autor_id = database.hole_autoren_id_durch_name(layout.aktiver_user_id, autor_name)
             
             if autor_id:
@@ -147,9 +147,9 @@ def reihen_detailseite(series_name: str):
         
         with ui.grid().classes('w-full grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6'):
             for b in reihen_buecher:
-                b_id, b_title, b_author = b[0], b[1], b[2]
-                b_pages, b_status, b_rating, b_num = b[4], b[5] or 'UNREAD', b[6], b[10]
-                b_ownership = b[24] if len(b) > 24 else 'OWNED'
+                b_id, b_title, b_author = b['id'], b['title'], b['author']
+                b_pages, b_status, b_rating, b_num = b['pages'], b['status'] or 'UNREAD', b['rating'], b['series_number']
+                b_ownership = b['ownership'] or 'OWNED'
                 
                 if b_ownership == 'GIVEN_AWAY':
                     card_style = 'border: 1px dashed #ef4444;'

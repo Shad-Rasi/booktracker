@@ -110,29 +110,29 @@ def formatierte_daten_holen():
 
     ergebnis = []
     for r in rows:
-        b_id = r[0]
+        b_id = r['id']
         cover_datei = f"{b_id}.jpg"
         cover_url = f"/covers/{cover_datei}" if cover_datei in existierende_covers else None
         genres_des_buches = database.lade_genres_eines_buches(b_id, layout.aktiver_user_id)
 
         ergebnis.append({
             'id': b_id,
-            'title': r[1],
-            'author': r[2] if r[2] else t('unknown_author'),
-            'isbn_13': r[3],
-            'pages': r[4],
-            'status': r[5] if r[5] else 'UNREAD',
-            'status_icon': STATUS_ICON.get(r[5] or 'UNREAD', 'bookmark_border'),
-            'status_color': STATUS_FARBE.get(r[5] or 'UNREAD', 'text-slate-400'),
-            'status_text': status_text_mapping.get(r[5] if r[5] else 'UNREAD', t('unread')),
-            'rating': r[6] if r[6] else 0,
-            'special': bool(r[7]),
-            'reihen_anzeige': f"{r[9]} - {t('series_num')} {r[10]}" if r[8] and r[9] else None,
-            'subtitle': r[13],
-            'format': r[23] if r[23] else 'PHYSICAL',
-            'ownership': r[24] if r[24] else 'OWNED',
-            'location_id': r[26],
-            'location_name': r[27] if r[27] else None,
+            'title': r['title'],
+            'author': r['author'] if r['author'] else t('unknown_author'),
+            'isbn_13': r['isbn_13'],
+            'pages': r['pages'],
+            'status': r['status'] or 'UNREAD',
+            'status_icon': STATUS_ICON.get(r['status'] or 'UNREAD', 'bookmark_border'),
+            'status_color': STATUS_FARBE.get(r['status'] or 'UNREAD', 'text-slate-400'),
+            'status_text': status_text_mapping.get(r['status'] or 'UNREAD', t('unread')),
+            'rating': r['rating'] or 0,
+            'special': bool(r['special']),
+            'reihen_anzeige': f"{r['series_name']} - {t('series_num')} {r['series_number']}" if r['is_series'] and r['series_name'] else None,
+            'subtitle': r['subtitle'],
+            'format': r['format'] or 'PHYSICAL',
+            'ownership': r['ownership'] or 'OWNED',
+            'location_id': r['location_id'],
+            'location_name': r['location_name'] or None,
             'genres': genres_des_buches,
             'cover_url': cover_url
         })

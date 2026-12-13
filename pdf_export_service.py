@@ -24,9 +24,9 @@ def generiere_html_template(jahr, p_stats, highlights):
 
     grid_items_html = ""
     for b in highlights:
-        book_id = b[0]
-        autor = b[2] if b[2] else t('unknown_author')
-        rating = b[6] if b[6] else 0
+        book_id = b['id']
+        autor = b['author'] or t('unknown_author')
+        rating = b['rating'] or 0
 
         cover_base64 = None
         for ext in ['.jpg', '.jpeg', '.png', '.webp']:
@@ -134,8 +134,8 @@ async def export_personal_pdf(user_id, jahr):
         ende = d['finished_at']
         if ende and (jahr == 'ALL' or ende[:4] == str(jahr)):
             letztes_ende[d['book_id']] = max(ende, letztes_ende.get(d['book_id'], ''))
-    highlights = [b for b in global_stats['rohe_buecher'] if b[0] in letztes_ende]
-    highlights.sort(key=lambda b: letztes_ende[b[0]])
+    highlights = [b for b in global_stats['rohe_buecher'] if b['id'] in letztes_ende]
+    highlights.sort(key=lambda b: letztes_ende[b['id']])
 
     html_content = generiere_html_template(jahr, p_stats, highlights)
 

@@ -130,8 +130,8 @@ def quick_log_modal():
                 cursor = conn.cursor()
                 cursor.execute("SELECT title, pages FROM books WHERE id = ?", (b_id,))
                 row = cursor.fetchone()
-                book_title = row[0] if row and row[0] else "Unbekanntes Buch"
-                max_pages = row[1] if row and row[1] else 0
+                book_title = row['title'] if row and row['title'] else "Unbekanntes Buch"
+                max_pages = row['pages'] if row and row['pages'] else 0
 
             erfolg, meldung = database.trage_lese_log_ein(current_user_id, b_id, int(neue_seite), gewaehltes_datum)
             

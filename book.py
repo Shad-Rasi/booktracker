@@ -13,7 +13,7 @@ def detailseite(b_id: int):
     import layout
    
     buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
-    buch = next((b for b in buecher if b[0] == b_id), None)
+    buch = next((b for b in buecher if b['id'] == b_id), None)
     
     if not buch:
         with basis_layout('not_found'):

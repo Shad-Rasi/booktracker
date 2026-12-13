@@ -36,11 +36,11 @@ def berechne_grund_statistiken(user_id):
     }
 
     for b in buecher:
-        status = b[5] or 'UNREAD'
-        pages = b[4] or 0
-        rating = b[6] or 0
-        fmt = b[23] or 'PHYSICAL'
-        ownership = b[24] or 'OWNED'
+        status = b['status'] or 'UNREAD'
+        pages = b['pages'] or 0
+        rating = b['rating'] or 0
+        fmt = b['format'] or 'PHYSICAL'
+        ownership = b['ownership'] or 'OWNED'
 
         format_counts[fmt] += 1
         status_counts[status] += 1
@@ -396,8 +396,8 @@ def statistik_seite():
                         with ui.column().classes('w-full h-full items-center justify-center'):
                             ui.label(t('no_genres_hint')).classes('text-xs italic text-slate-400 text-center')
                     else:
-                        genre_labels = [row[0] for row in genre_daten]
-                        genre_werte = [row[1] for row in genre_daten]
+                        genre_labels = [row['name'] for row in genre_daten]
+                        genre_werte = [row['anzahl'] for row in genre_daten]
                         
                         ui.echart({
                             'backgroundColor': 'transparent',
