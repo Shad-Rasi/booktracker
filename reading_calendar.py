@@ -164,15 +164,16 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
 
         # --- TIMELINE-ANSICHT ---
         elif mod == 'TIMELINE':
-            alle_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
+            # Ein Balken pro Durchgang (ein zweimal gelesenes Buch erscheint zweimal)
+            alle_durchgaenge = database.lade_durchgaenge_fuer_user(layout.aktiver_user_id)
             zeitraeume_dieses_jahr = []
 
             start_des_jahres = datetime(jahr, 1, 1)
             ende_des_jahres = datetime(jahr, 12, 31)
             tage_im_jahr = 366 if calendar.isleap(jahr) else 365
 
-            for b in alle_buecher:
-                b_id, b_title, start_str, end_str = b[0], b[1], b[11], b[12]
+            for d in alle_durchgaenge:
+                b_id, b_title, start_str, end_str = d['book_id'], d['title'], d['started_at'], d['finished_at']
                 if start_str:
                     try:
                         s_dt = datetime.strptime(start_str, '%Y-%m-%d')

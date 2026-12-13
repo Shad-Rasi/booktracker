@@ -67,6 +67,12 @@ TRANSLATIONS = {
         'unread': 'Ungelesen',
         'reading': 'Wird gerade gelesen',
         'read': 'Abgeschlossen',
+        'abandoned': 'Abgebrochen',
+        'book_status_kept_by_cycles': 'Dieses Buch hat beendete Lesedurchgänge, daher bleibt der Status bestehen. Lösche sie unten unter „Vergangene Lesedurchgänge“, um das Buch wieder als ungelesen zu führen.',
+        'book_last_abandoned': '⏸️ Zuletzt abgebrochen:',
+        'book_abandoned_title': 'Abgebrochen',
+        'book_abandoned_subtitle': 'Die bisher gelesenen Seiten bleiben gespeichert. Du kannst jederzeit dort weiterlesen.',
+        'book_btn_resume': 'Weiterlesen',
 
         # --- Format-Optionen ---
         'PHYSICAL': '📖 Physisches Buch',
@@ -491,6 +497,12 @@ TRANSLATIONS = {
         'unread': 'Unread',
         'reading': 'Reading',
         'read': 'Read',
+        'abandoned': 'Abandoned',
+        'book_status_kept_by_cycles': 'This book has finished reading cycles, so its status stays. Delete them below under "Past Reading Cycles" to mark the book as unread again.',
+        'book_last_abandoned': '⏸️ Last abandoned:',
+        'book_abandoned_title': 'Abandoned',
+        'book_abandoned_subtitle': 'The pages you read so far are kept. You can pick up where you left off at any time.',
+        'book_btn_resume': 'Continue reading',
 
         # --- Format Options ---
         'PHYSICAL': '📖 Physical Book',

@@ -274,7 +274,7 @@ def formular_rendern(edit_id=None, daten=None):
 
                 # Status, Rating, Daten
                 with ui.row().classes('w-full items-center gap-3 flex-wrap'):
-                    status_options = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read')}
+                    status_options = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
                     status_input = ui.select(options=status_options, value=db_status, label=t('status')).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props(f'outlined dense {select_prop}')
                     
                     rating_options = {i: (t('none') if i == 0 else f'{i} {t("stars" if i > 1 else "star")}') for i in range(6)}

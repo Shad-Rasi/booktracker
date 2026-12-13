@@ -224,8 +224,75 @@ def _migration_1_altbestand(cursor):
     cursor.execute("UPDATE books SET isbn_13 = NULL WHERE TRIM(isbn_13) = ''")
 
 
+def _migration_2_durchgaenge(cursor):
+    """Macht reading_cycles zur einzigen Quelle für Lesestatus und Lesedaten.
+
+    Früher standen Status und Daten zusätzlich in user_books und liefen auseinander:
+    - Bücher, die per Status-Auswahl auf "Gelesen" gesetzt wurden, hatten keinen Durchgang
+      (oder einen, der für immer offen blieb).
+    - Das Öffnen der Detailseite hat teils leere Durchgänge angelegt.
+    Danach gilt: user_books.status/started_at/finished_at sind nur noch eine Kopie,
+    die aus dem neuesten Durchgang abgeleitet wird.
+    """
+    def hat_logs(cycle_id):
+        return cursor.execute("SELECT EXISTS(SELECT 1 FROM reading_logs WHERE cycle_id = ?)", (cycle_id,)).fetchone()[0]
+
+    def letztes_logdatum(cycle_id):
+        return cursor.execute("SELECT MAX(log_date) FROM reading_logs WHERE cycle_id = ?", (cycle_id,)).fetchone()[0]
+
+    def offenen_wegraeumen(cycle_id, start):
+        """Offener Durchgang, der nicht mehr offen sein darf: mit Seiten -> abgebrochen, ohne -> löschen."""
+        if hat_logs(cycle_id):
+            cursor.execute("UPDATE reading_cycles SET status = 'ABANDONED', finished_at = ? WHERE id = ?",
+                           (letztes_logdatum(cycle_id) or start, cycle_id))
+        else:
+            cursor.execute("DELETE FROM reading_cycles WHERE id = ?", (cycle_id,))
+
+    eintraege = cursor.execute("SELECT user_id, book_id, status, started_at, finished_at FROM user_books").fetchall()
+    for user_id, book_id, status, ub_start, ub_ende in eintraege:
+        ub_start = ub_start or None
+        ub_ende = ub_ende or None
+        offene = cursor.execute("""SELECT id, started_at FROM reading_cycles
+                                   WHERE user_id = ? AND book_id = ? AND status = 'READING' ORDER BY id DESC""",
+                                (user_id, book_id)).fetchall()
+        hat_beendete = cursor.execute("""SELECT EXISTS(SELECT 1 FROM reading_cycles
+                                         WHERE user_id = ? AND book_id = ? AND status != 'READING')""",
+                                      (user_id, book_id)).fetchone()[0]
+
+        if status == 'READ':
+            if offene and not hat_beendete:
+                # Typischer Altfall: Lesen begonnen, dann per Auswahl "Gelesen" gesetzt -> Durchgang abschließen
+                neuester_id, neuester_start = offene[0]
+                ende = ub_ende or letztes_logdatum(neuester_id) or neuester_start or ub_start
+                cursor.execute("UPDATE reading_cycles SET status = 'READ', finished_at = ?, started_at = COALESCE(started_at, ?) WHERE id = ?",
+                               (ende, ub_start, neuester_id))
+                for cycle_id, start in offene[1:]:
+                    offenen_wegraeumen(cycle_id, start)
+            elif offene:
+                for cycle_id, start in offene:
+                    offenen_wegraeumen(cycle_id, start)
+            elif not hat_beendete:
+                cursor.execute("""INSERT INTO reading_cycles (user_id, book_id, status, started_at, finished_at)
+                                  VALUES (?, ?, 'READ', ?, ?)""", (user_id, book_id, ub_start, ub_ende))
+        elif status == 'READING':
+            if offene:
+                for cycle_id, start in offene[1:]:
+                    offenen_wegraeumen(cycle_id, start)
+            else:
+                cursor.execute("""INSERT INTO reading_cycles (user_id, book_id, status, started_at)
+                                  VALUES (?, ?, 'READING', ?)""", (user_id, book_id, ub_start))
+        else:  # UNREAD
+            for cycle_id, start in offene:
+                offenen_wegraeumen(cycle_id, start)
+
+    paare = cursor.execute("SELECT user_id, book_id FROM user_books UNION SELECT user_id, book_id FROM reading_cycles").fetchall()
+    for user_id, book_id in paare:
+        _status_synchronisieren(cursor, user_id, book_id)
+
+
 MIGRATIONEN = [
     (1, _migration_1_altbestand),
+    (2, _migration_2_durchgaenge),
 ]
 
 
@@ -455,14 +522,14 @@ def speichere_buch_in_db(active_id, user_id, book_data, user_data):
                  user_data.get('ownership', 'OWNED'), user_data.get('format', 'PHYSICAL'), user_data.get('quantity', 1), book_id)
             )
         
-        # 3. BEREINIGT: user_books enthält jetzt NUR noch die echten User-Zustände
-        cursor.execute(
-            """INSERT OR REPLACE INTO user_books 
-               (user_id, book_id, status, rating, started_at, finished_at) 
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (user_id, book_id, user_data['status'], user_data['rating'], 
-             user_data['started_at'], user_data['finished_at'])
-        )
+        # 3. Bewertung gehört zum Buch, Status und Daten zu den Durchgängen
+        cursor.execute("INSERT OR IGNORE INTO user_books (user_id, book_id, status, rating) VALUES (?, ?, 'UNREAD', 0)",
+                       (user_id, book_id))
+        cursor.execute("UPDATE user_books SET rating = ? WHERE user_id = ? AND book_id = ?",
+                       (user_data.get('rating', 0), user_id, book_id))
+        # Formular/Import: Daten gelten für den neuesten Durchgang ('' = leer, nichts wird erfunden)
+        _lesestatus_anwenden(cursor, user_id, book_id, user_data.get('status', 'UNREAD'),
+                             start=user_data.get('started_at', ''), ende=user_data.get('finished_at', ''))
         conn.commit()
 
         return book_id
@@ -644,29 +711,171 @@ def lade_aktuelle_buecher(user_id):
         """, (user_id,))
         return cursor.fetchall()
 
+# =========================================================================
+# LESESTATUS & DURCHGÄNGE
+# =========================================================================
+# Die EINZIGE Quelle für Lesestatus und Lesedaten sind die Durchgänge (reading_cycles).
+# Ein Durchgang ist READING (offen), READ (abgeschlossen) oder ABANDONED (abgebrochen).
+# user_books.status/started_at/finished_at sind nur eine Kopie des neuesten Durchgangs,
+# damit Regal-Filter & Co. einfach bleiben. Sie werden NUR über _status_synchronisieren
+# geschrieben – niemals direkt. Die Bewertung (rating) gehört weiterhin zum Buch.
+
+LESESTATUS = ('UNREAD', 'READING', 'READ', 'ABANDONED')
+
+
+def _heute():
+    return datetime.now().strftime('%Y-%m-%d')
+
+
+def _neuester_zyklus(cursor, user_id, book_id):
+    """Offener Durchgang zuerst, sonst der mit dem jüngsten Datum. -> (id, status, started_at, finished_at)"""
+    return cursor.execute("""
+        SELECT id, status, started_at, finished_at FROM reading_cycles
+        WHERE user_id = ? AND book_id = ?
+        ORDER BY (status = 'READING') DESC, COALESCE(finished_at, started_at, '') DESC, id DESC
+        LIMIT 1
+    """, (user_id, book_id)).fetchone()
+
+
+def _status_synchronisieren(cursor, user_id, book_id):
+    """Leitet den Buchstatus aus dem neuesten Durchgang ab und schreibt ihn nach user_books."""
+    zyklus = _neuester_zyklus(cursor, user_id, book_id)
+    status, start, ende = (zyklus[1], zyklus[2], zyklus[3]) if zyklus else ('UNREAD', None, None)
+    cursor.execute("INSERT OR IGNORE INTO user_books (user_id, book_id, status, rating) VALUES (?, ?, 'UNREAD', 0)",
+                   (user_id, book_id))
+    cursor.execute("UPDATE user_books SET status = ?, started_at = ?, finished_at = ? WHERE user_id = ? AND book_id = ?",
+                   (status, start, ende, user_id, book_id))
+    return status
+
+
+def _letztes_logdatum(cursor, cycle_id):
+    return cursor.execute("SELECT MAX(log_date) FROM reading_logs WHERE cycle_id = ?", (cycle_id,)).fetchone()[0]
+
+
+def _lesestatus_anwenden(cursor, user_id, book_id, status, start=None, ende=None, standard_datum=None):
+    """Übersetzt einen gewünschten Status in Änderungen an den Durchgängen.
+
+    start/ende: None = nicht ändern, '' = leeren, sonst setzen.
+    standard_datum: wird genommen, wenn ein Durchgang neu beginnt oder endet und kein Datum angegeben ist
+                    (Status-Auswahl: heute; Formular/Import: None = kein Datum).
+    Gibt den tatsächlichen (abgeleiteten) Status zurück.
+    """
+    if status not in LESESTATUS:
+        status = 'UNREAD'
+
+    def wert(angegeben, ersatz):
+        x = angegeben if angegeben is not None else ersatz
+        return x or None
+
+    offen = cursor.execute("""SELECT id FROM reading_cycles WHERE user_id = ? AND book_id = ? AND status = 'READING'
+                              ORDER BY id DESC LIMIT 1""", (user_id, book_id)).fetchone()
+    offen_id = offen[0] if offen else None
+    neuester = _neuester_zyklus(cursor, user_id, book_id)
+    abgebrochen_id = neuester[0] if neuester and neuester[1] == 'ABANDONED' else None
+    beendet_id = neuester[0] if neuester and neuester[1] in ('READ', 'ABANDONED') else None
+
+    def daten_setzen(cycle_id):
+        if start is not None:
+            cursor.execute("UPDATE reading_cycles SET started_at = ? WHERE id = ?", (start or None, cycle_id))
+        if ende is not None:
+            cursor.execute("UPDATE reading_cycles SET finished_at = ? WHERE id = ?", (ende or None, cycle_id))
+
+    if status == 'READING':
+        if offen_id:
+            daten_setzen(offen_id)
+        elif beendet_id:
+            # Status-Auswahl/Formular korrigieren den AKTUELLEN Durchgang: wieder öffnen statt einen
+            # zweiten anzulegen. Bisher gelesene Seiten bleiben erhalten. (Neuer Durchgang: "Erneut lesen".)
+            cursor.execute("UPDATE reading_cycles SET status = 'READING', finished_at = NULL WHERE id = ?", (beendet_id,))
+            if start is not None:
+                cursor.execute("UPDATE reading_cycles SET started_at = ? WHERE id = ?", (start or None, beendet_id))
+        else:
+            cursor.execute("INSERT INTO reading_cycles (user_id, book_id, status, started_at) VALUES (?, ?, 'READING', ?)",
+                           (user_id, book_id, wert(start, standard_datum)))
+
+    elif status == 'READ':
+        ziel = offen_id or abgebrochen_id
+        if ziel:
+            cursor.execute("UPDATE reading_cycles SET status = 'READ', finished_at = ? WHERE id = ?",
+                           (wert(ende, standard_datum), ziel))
+            if start is not None:
+                cursor.execute("UPDATE reading_cycles SET started_at = ? WHERE id = ?", (start or None, ziel))
+        elif neuester:  # schon gelesen: nur die Daten des letzten Durchgangs anpassen
+            daten_setzen(neuester[0])
+        else:
+            cursor.execute("""INSERT INTO reading_cycles (user_id, book_id, status, started_at, finished_at)
+                              VALUES (?, ?, 'READ', ?, ?)""",
+                           (user_id, book_id, wert(start, standard_datum), wert(ende, standard_datum)))
+
+    elif status == 'ABANDONED':
+        if offen_id:
+            cursor.execute("UPDATE reading_cycles SET status = 'ABANDONED', finished_at = ? WHERE id = ?",
+                           (wert(ende, _letztes_logdatum(cursor, offen_id) or standard_datum), offen_id))
+            if start is not None:
+                cursor.execute("UPDATE reading_cycles SET started_at = ? WHERE id = ?", (start or None, offen_id))
+        elif abgebrochen_id:
+            daten_setzen(abgebrochen_id)
+        # ohne offenen Durchgang gibt es nichts abzubrechen
+
+    else:  # UNREAD: offenen Durchgang beenden – mit Seiten als "abgebrochen", ohne Seiten einfach löschen
+        if offen_id:
+            letztes = _letztes_logdatum(cursor, offen_id)
+            if letztes:
+                cursor.execute("UPDATE reading_cycles SET status = 'ABANDONED', finished_at = ? WHERE id = ?",
+                               (letztes, offen_id))
+            else:
+                cursor.execute("DELETE FROM reading_cycles WHERE id = ?", (offen_id,))
+        # Abgeschlossene Durchgänge bleiben bestehen (Lesehistorie). Sie lassen sich einzeln löschen.
+
+    return _status_synchronisieren(cursor, user_id, book_id)
+
+
+def setze_lesestatus(user_id, book_id, status):
+    """Status-Auswahl auf der Detailseite. Gibt den tatsächlichen Status zurück
+    (kann abweichen, z.B. UNREAD bei einem Buch mit abgeschlossenen Durchgängen)."""
+    with get_connection() as conn:
+        ergebnis = _lesestatus_anwenden(conn.cursor(), user_id, book_id, status, standard_datum=_heute())
+        conn.commit()
+        return ergebnis
+
+
+def setze_bewertung(user_id, book_id, rating):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR IGNORE INTO user_books (user_id, book_id, status, rating) VALUES (?, ?, 'UNREAD', 0)",
+                       (user_id, book_id))
+        cursor.execute("UPDATE user_books SET rating = ? WHERE user_id = ? AND book_id = ?", (int(rating), user_id, book_id))
+        conn.commit()
+
+
+def hole_aktiven_zyklus(user_id, book_id):
+    """ID des offenen Durchgangs oder None (legt NICHTS an)."""
+    with get_connection() as conn:
+        row = conn.execute("""SELECT id FROM reading_cycles WHERE user_id = ? AND book_id = ? AND status = 'READING'
+                              ORDER BY id DESC LIMIT 1""", (user_id, book_id)).fetchone()
+        return row[0] if row else None
+
+
 def hole_oder_erstelle_aktiven_zyklus(user_id, book_id, wunsch_datum=None):
-    """Holt den aktiven Zyklus oder erstellt einen neuen mit dem passenden Startdatum."""
+    """Holt den offenen Durchgang oder beginnt einen neuen (Buchstatus wird dann READING)."""
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id FROM reading_cycles 
+            SELECT id FROM reading_cycles
             WHERE user_id = ? AND book_id = ? AND status = 'READING'
+            ORDER BY id DESC LIMIT 1
         """, (user_id, book_id))
         row = cursor.fetchone()
-        
+
         if row:
             return row[0]
-            
-        # Wenn kein Wunschdatum übergeben wurde (z.B. normaler Klick), nimm heute
-        if not wunsch_datum:
-            wunsch_datum = datetime.now().strftime('%Y-%m-%d')
-            
-        cursor.execute("""
-            INSERT INTO reading_cycles (user_id, book_id, status, started_at) 
-            VALUES (?, ?, 'READING', ?)
-        """, (user_id, book_id, wunsch_datum))
+
+        cursor.execute("INSERT INTO reading_cycles (user_id, book_id, status, started_at) VALUES (?, ?, 'READING', ?)",
+                       (user_id, book_id, wunsch_datum or _heute()))
+        neue_id = cursor.lastrowid
+        _status_synchronisieren(cursor, user_id, book_id)
         conn.commit()
-        return cursor.lastrowid
+        return neue_id
 
 def hole_letzte_seite_aus_logs(cycle_id):
     """Ermittelt den letzten bekannten Seitenstand dieses Durchgangs."""
@@ -681,95 +890,39 @@ def hole_letzte_seite_aus_logs(cycle_id):
         return row[0] if row else 0
 
 def hole_aktuelle_lesezeiten(user_id, book_id):
-    """Holt die Lesezeiten. Nutzt primär Zyklen, fällt bei alten Daten auf user_books zurück."""
+    """Daten des neuesten Durchgangs: (started_at, finished_at, status) oder (None, None, None)."""
     with get_connection() as conn:
-        cursor = conn.cursor()
-        
-        # 1. Globalen Buchstatus und alte Datumsfelder als Backup holen
-        cursor.execute("""
-            SELECT status, started_at, finished_at 
-            FROM user_books 
-            WHERE user_id = ? AND book_id = ?
-        """, (user_id, book_id))
-        status_row = cursor.fetchone()
-        
-        if not status_row:
+        zyklus = _neuester_zyklus(conn.cursor(), user_id, book_id)
+        if not zyklus:
             return None, None, None
-            
-        aktueller_buch_status, alt_start, alt_end = status_row
-        
-        # 2. Passenden modernen Zyklus suchen
-        if aktueller_buch_status == 'READ':
-            cursor.execute("""
-                SELECT started_at, finished_at, status FROM reading_cycles 
-                WHERE user_id = ? AND book_id = ? AND status = 'READ'
-                ORDER BY id DESC LIMIT 1
-            """, (user_id, book_id))
-        else:
-            cursor.execute("""
-                SELECT started_at, finished_at, status FROM reading_cycles 
-                WHERE user_id = ? AND book_id = ? AND status = 'READING'
-                ORDER BY id DESC LIMIT 1
-            """, (user_id, book_id))
-            
-        row = cursor.fetchone()
-        
-        if row:
-            return row[0], row[1], row[2]
-            
-        # --- FALLBACK: Wenn kein moderner Zyklus existiert, alte Daten nutzen ---
-        if aktueller_buch_status == 'READ' and (alt_start or alt_end):
-            return alt_start, alt_end, 'READ'
-        elif aktueller_buch_status == 'READING' and alt_start:
-            return alt_start, None, 'READING'
-            
-        return None, None, None
+        return zyklus[2], zyklus[3], zyklus[1]
 
 def schliesse_aktiven_zyklus_ab(user_id, book_id, end_datum=None):
-    """Setzt den aktiven Lesezyklus auf 'READ' und trägt das gewählte Enddatum ein."""
-    if not end_datum:
-        end_datum = datetime.now().strftime('%Y-%m-%d')
-        
+    """Schließt den offenen Durchgang als gelesen ab (Buchstatus wird READ)."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        
-        # 1. Deinen bestehenden Zyklus updaten
         cursor.execute("""
-            UPDATE reading_cycles 
-            SET status = 'READ', finished_at = ? 
+            UPDATE reading_cycles
+            SET status = 'READ', finished_at = ?
             WHERE user_id = ? AND book_id = ? AND status = 'READING'
-        """, (end_datum, user_id, book_id))
-        
-        # 2. NEU: Jetzt auch die Haupttabelle für die Statistiken füttern
-        cursor.execute("""
-            UPDATE user_books 
-            SET status = 'READ', finished_at = ? 
-            WHERE user_id = ? AND book_id = ?
-        """, (end_datum, user_id, book_id))
-        
+        """, (end_datum or _heute(), user_id, book_id))
+        _status_synchronisieren(cursor, user_id, book_id)
         conn.commit()
 
 def initialisiere_reread_status(user_id, book_id):
-    """Beendet offene Zyklen, setzt das Startdatum auf heute und löscht das alte Enddatum."""
-    heute = datetime.now().strftime('%Y-%m-%d')
-    
+    """Beginnt einen neuen Durchgang ab heute (frühere Durchgänge bleiben in der Historie)."""
+    heute = _heute()
     with get_connection() as conn:
         cursor = conn.cursor()
-        
-        # 1. Alten Zyklus in reading_cycles ordnungsgemäß schließen, falls noch offen
+        # Sicherheitsnetz: ein noch offener Durchgang wird zuerst abgeschlossen
         cursor.execute("""
-            UPDATE reading_cycles 
-            SET status = 'READ', finished_at = ? 
+            UPDATE reading_cycles
+            SET status = 'READ', finished_at = ?
             WHERE user_id = ? AND book_id = ? AND status = 'READING'
         """, (heute, user_id, book_id))
-        
-        # 2. In user_books den Status auf READING setzen, started_at eintragen und finished_at LEEREN
-        cursor.execute("""
-            UPDATE user_books 
-            SET status = 'READING', started_at = ?, finished_at = NULL 
-            WHERE user_id = ? AND book_id = ?
-        """, (heute, user_id, book_id))
-        
+        cursor.execute("INSERT INTO reading_cycles (user_id, book_id, status, started_at) VALUES (?, ?, 'READING', ?)",
+                       (user_id, book_id, heute))
+        _status_synchronisieren(cursor, user_id, book_id)
         conn.commit()
 
 def trage_lese_log_ein(user_id, book_id, neue_seite, datum_str=None):
@@ -786,9 +939,10 @@ def trage_lese_log_ein(user_id, book_id, neue_seite, datum_str=None):
         cursor = conn.cursor()
         cursor.execute("SELECT started_at FROM reading_cycles WHERE id = ?", (cycle_id,))
         cycle_row = cursor.fetchone()
-        if cycle_row and cycle_row[0] > datum_str:
+        if cycle_row and (not cycle_row[0] or cycle_row[0] > datum_str):
             # Falls ein älteres Log nachgetragen wird, korrigieren wir das Startdatum des Zyklus nach vorne!
             cursor.execute("UPDATE reading_cycles SET started_at = ? WHERE id = ?", (datum_str, cycle_id))
+            _status_synchronisieren(cursor, user_id, book_id)
             conn.commit()
     
     gelesene_seiten = neue_seite - alte_seite
@@ -846,16 +1000,33 @@ def loesche_reading_log_aus_db(log_date, cycle_id, progress_page):
             return False
 
 def lade_beendete_zyklen(user_id, book_id):
-    """Holt alle historisch abgeschlossenen Lesezyklen eines Buches – chronologisch aufsteigend."""
+    """Alle beendeten Durchgänge (gelesen oder abgebrochen) eines Buches – älteste zuerst.
+    -> (id, started_at, finished_at, rating, status)"""
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT id, started_at, finished_at, rating 
-            FROM reading_cycles 
-            WHERE user_id = ? AND book_id = ? AND status = 'READ'
-            ORDER BY id ASC -- <-- FIX: Älteste zuerst, damit die ID-Nummerierung stabil bleibt
+            SELECT id, started_at, finished_at, rating, status
+            FROM reading_cycles
+            WHERE user_id = ? AND book_id = ? AND status IN ('READ', 'ABANDONED')
+            ORDER BY COALESCE(started_at, finished_at, '') ASC, id ASC
         """, (user_id, book_id))
         return cursor.fetchall()
+
+def lade_durchgaenge_fuer_user(user_id, nur_gelesen=False):
+    """Alle Durchgänge eines Nutzers mit Buchdaten – Grundlage für Statistik, Zeitstrahl, Export und API.
+    Ein zweimal gelesenes Buch erscheint hier zweimal."""
+    with get_connection() as conn:
+        conn.row_factory = sqlite3.Row
+        filter_sql = "AND rc.status = 'READ'" if nur_gelesen else ""
+        rows = conn.execute(f"""
+            SELECT rc.id AS cycle_id, rc.book_id, rc.status, rc.started_at, rc.finished_at,
+                   b.title, b.author, b.pages
+            FROM reading_cycles rc
+            JOIN books b ON b.id = rc.book_id
+            WHERE rc.user_id = ? {filter_sql}
+            ORDER BY COALESCE(rc.finished_at, rc.started_at, '') ASC, rc.id ASC
+        """, (user_id,)).fetchall()
+        return [dict(r) for r in rows]
 
 def lade_globales_logbuch_fuer_buch(book_id, user_id):
     """Holt alle Leseprotokolle eines Buchs für das globale Logbuch."""
@@ -875,8 +1046,11 @@ def loesche_reading_cycle_aus_db(cycle_id):
     with get_connection() as conn:
         cursor = conn.cursor()
         try:
-            # Löscht den Zyklus. Gekoppelte Logs fliegen dank FOREIGN KEY automatisch raus.
+            row = cursor.execute("SELECT user_id, book_id FROM reading_cycles WHERE id = ?", (cycle_id,)).fetchone()
+            # Gekoppelte Logs fliegen dank FOREIGN KEY (ON DELETE CASCADE) automatisch raus
             cursor.execute("DELETE FROM reading_cycles WHERE id = ?", (cycle_id,))
+            if row:
+                _status_synchronisieren(cursor, row[0], row[1])  # Buchstatus folgt dem nun neuesten Durchgang
             conn.commit()
             return True
         except Exception as e:

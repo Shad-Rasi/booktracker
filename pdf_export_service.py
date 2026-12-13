@@ -126,13 +126,16 @@ async def export_personal_pdf(user_id, jahr):
     if not global_stats:
         raise ValueError("Keine Daten vorhanden.")
 
-    p_stats = berechne_zeitliche_statistiken(global_stats['rohe_buecher'], jahr)
+    p_stats = berechne_zeitliche_statistiken(global_stats['durchgaenge'], jahr)
 
-    highlights = [
-        b for b in global_stats['rohe_buecher']
-        if (b[5] or 'UNREAD') == 'READ' and b[12] and (jahr == 'ALL' or b[12].split('-')[0] == str(jahr))
-    ]
-    highlights.sort(key=lambda x: x[12] or "")
+    # Jedes im Zeitraum beendete Buch einmal zeigen (bei Mehrfach-Lesen: letztes Enddatum)
+    letztes_ende = {}
+    for d in global_stats['durchgaenge']:
+        ende = d['finished_at']
+        if ende and (jahr == 'ALL' or ende[:4] == str(jahr)):
+            letztes_ende[d['book_id']] = max(ende, letztes_ende.get(d['book_id'], ''))
+    highlights = [b for b in global_stats['rohe_buecher'] if b[0] in letztes_ende]
+    highlights.sort(key=lambda b: letztes_ende[b[0]])
 
     html_content = generiere_html_template(jahr, p_stats, highlights)
 

@@ -85,7 +85,9 @@ STANDARD_FILTER = {
     'genre': 'ALL',
     'sort': 'title_asc',
 }
-ERLAUBTE_STATUS = {'ALL', 'UNREAD', 'READING', 'READ'}
+ERLAUBTE_STATUS = {'ALL', 'UNREAD', 'READING', 'READ', 'ABANDONED'}
+STATUS_ICON = {'READING': 'menu_book', 'READ': 'check_circle', 'ABANDONED': 'pause_circle', 'UNREAD': 'bookmark_border'}
+STATUS_FARBE = {'READING': 'text-amber-500', 'READ': 'text-green-500', 'ABANDONED': 'text-slate-500', 'UNREAD': 'text-slate-400'}
 ERLAUBTE_FORMATE = {'ALL', 'PHYSICAL', 'AUDIOBOOK', 'EBOOK'}
 ERLAUBTER_BESITZ = {'ALL', 'OWNED', 'BORROWED', 'LENT', 'GIVEN_AWAY'}
 ERLAUBTE_SORTIERUNG = {'title_asc', 'author_asc', 'pages_desc', 'pages_asc', 'rating_desc'}
@@ -103,7 +105,7 @@ def sortiere_buecher_logik(buecher_liste, kriterium):
 
 def formatierte_daten_holen():
     rows = database.lade_buecher_aus_db(layout.aktiver_user_id)
-    status_text_mapping = {'READING': t('reading'), 'READ': t('read'), 'UNREAD': t('unread')}
+    status_text_mapping = {'READING': t('reading'), 'READ': t('read'), 'UNREAD': t('unread'), 'ABANDONED': t('abandoned')}
     existierende_covers = set(os.listdir(COVER_DIR))
 
     ergebnis = []
@@ -120,8 +122,8 @@ def formatierte_daten_holen():
             'isbn_13': r[3],
             'pages': r[4],
             'status': r[5] if r[5] else 'UNREAD',
-            'status_icon': 'menu_book' if r[5] == 'READING' else ('check_circle' if r[5] == 'READ' else 'bookmark_border'),
-            'status_color': 'text-amber-500' if r[5] == 'READING' else ('text-green-500' if r[5] == 'READ' else 'text-slate-400'),
+            'status_icon': STATUS_ICON.get(r[5] or 'UNREAD', 'bookmark_border'),
+            'status_color': STATUS_FARBE.get(r[5] or 'UNREAD', 'text-slate-400'),
             'status_text': status_text_mapping.get(r[5] if r[5] else 'UNREAD', t('unread')),
             'rating': r[6] if r[6] else 0,
             'special': bool(r[7]),
@@ -399,7 +401,7 @@ def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str =
             with ui.row().classes('w-full gap-4 p-2 bg-slate-50 dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700 transition-all flex-wrap') as filter_sektion:
                 filter_sektion.visible = any(fw[k] != 'ALL' for k in ('status', 'fmt', 'besitz', 'ort', 'genre'))
 
-                status_opts = {'ALL': '🔍 ' + t('status') + ': ' + t('none'), 'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read')}
+                status_opts = {'ALL': '🔍 ' + t('status') + ': ' + t('none'), 'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
                 regal.status_filter = ui.select(options=status_opts, value=fw['status'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props(f'outlined dense {dark_prop}')
 
                 format_opts = {'ALL': '📱 ' + t('format') + ': ' + t('none'), 'PHYSICAL': t('PHYSICAL'), 'AUDIOBOOK': t('AUDIOBOOK'), 'EBOOK': t('EBOOK')}

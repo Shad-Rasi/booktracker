@@ -4,6 +4,7 @@ import asyncio
 import os
 import shutil
 import zipfile
+from collections import Counter
 from io import BytesIO
 from nicegui import ui, context
 import database
@@ -224,11 +225,21 @@ def exportiere_buecher():
         writer.writerow(goodreads_fields)
         from datetime import datetime
         heute_slash = datetime.now().strftime('%Y/%m/%d')
-        
+
+        # Read Count / Date Read aus den abgeschlossenen Durchgängen (zweimal gelesen = 2)
+        anzahl_gelesen, letztes_ende = Counter(), {}
+        for d in database.lade_durchgaenge_fuer_user(layout.aktiver_user_id, nur_gelesen=True):
+            anzahl_gelesen[d['book_id']] += 1
+            if d['finished_at']:
+                letztes_ende[d['book_id']] = max(d['finished_at'], letztes_ende.get(d['book_id'], ''))
+
         for b in buecher_daten:
-            db_start, db_end = b[11] if b[11] else "", b[12] if b[12] else ""
-            date_started, date_read = db_start.replace('-', '/') if db_start else "", db_end.replace('-', '/') if db_end else ""
+            db_end = letztes_ende.get(b[0], "")
+            date_read = db_end.replace('-', '/') if db_end else ""
             status_db = b[5] or 'UNREAD'
+            # Goodreads kennt kein "abgebrochen": dann zählt, ob es schon einmal gelesen wurde
+            if status_db == 'ABANDONED':
+                status_db = 'READ' if anzahl_gelesen[b[0]] else 'UNREAD'
             status_mapping = {'READ': 'read', 'READING': 'currently-reading', 'UNREAD': 'to-read'}
             exclusive_shelf = status_mapping.get(status_db, 'to-read')
             fmt_db = b[23] or 'PHYSICAL'
@@ -249,7 +260,7 @@ def exportiere_buecher():
                 b[0], b[1], b[2] if b[2] else "Unbekannt", "", "", b[18] if b[18] else "", isbn13_formatted,
                 b[6] if b[6] is not None else 0, "0.0", b[19] if b[19] else "", binding, b[4] if b[4] else 0,
                 b[20][:4] if b[20] else "", b[20][:4] if b[20] else "", date_read, heute_slash, "", "", exclusive_shelf,
-                b[22] if b[22] else "", "", "", "1" if status_db == 'READ' else "0", 
+                b[22] if b[22] else "", "", "", str(anzahl_gelesen[b[0]]),
                 b[25] if b[25] is not None else 1,
                 owned_status,
                 "", 

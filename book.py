@@ -56,47 +56,21 @@ def detailseite(b_id: int):
     refresh_registry = {}
 
     def inline_speichern(neuer_status=None, neuer_rating_wert=None):
-        """Speichert Status und Bewertung live und aktualisiert alle UI-Zonen."""
-        nonlocal start, end  
+        """Speichert Status oder Bewertung live und aktualisiert alle UI-Zonen.
 
-        if neuer_status is not None:
-            seiten_status['aktueller_status'] = neuer_status
+        Der Status öffnet/schließt Lesedurchgänge (siehe database.setze_lesestatus);
+        der angezeigte Status ist immer der, der sich aus den Durchgängen ergibt.
+        """
         if neuer_rating_wert is not None:
+            database.setze_bewertung(layout.aktiver_user_id, book_id, neuer_rating_wert)
             seiten_status['rating'] = neuer_rating_wert
 
-        aktueller_typ = seiten_status['aktueller_status']
-        heute_iso = datetime.now().strftime('%Y-%m-%d')
+        if neuer_status is not None:
+            tatsaechlich = database.setze_lesestatus(layout.aktiver_user_id, book_id, neuer_status)
+            seiten_status['aktueller_status'] = tatsaechlich
+            if tatsaechlich != neuer_status:
+                ui.notify(t('book_status_kept_by_cycles'), type='info', multi_line=True)
 
-        if aktueller_typ == 'READ':
-            if not end: end = heute_iso  
-            if not start: start = heute_iso 
-        elif aktueller_typ == 'READING':
-            if not start: start = heute_iso 
-            end = ""  
-        elif aktueller_typ == 'UNREAD':
-            start = ""
-            end = ""
-
-        aktuelle_book_data = {
-            'title': title, 'subtitle': subtitle, 'author': author,
-            'translator': translator, 'narrator': narrator, 'illustrator': illustrator, 'editor': editor,
-            'isbn': isbn_13, 'isbn_10': isbn_10, 'publisher': publisher, 'published_date': published_date,
-            'language': language, 'description': description, 'pages': pages, 'special': special,
-            'is_series': is_series, 'series_name': s_name, 'series_number': s_num,
-            'location_id': location_id
-        }
-        
-        aktuelle_user_data = {
-            'status': seiten_status['aktueller_status'],
-            'rating': int(seiten_status['rating']),
-            'format': format_type,
-            'ownership': ownership,
-            'quantity': quantity,
-            'started_at': start or "",
-            'finished_at': end or ""
-        }
-        
-        database.speichere_buch_in_db(book_id, layout.aktiver_user_id, aktuelle_book_data, aktuelle_user_data)
         ui.notify(t('notify_saved'), type='positive', duration=1)
         
         if 'seite_neu_laden' in refresh_registry: 
@@ -281,7 +255,7 @@ def detailseite(b_id: int):
                         with ui.card().classes(f'w-full p-4 shadow-sm flex flex-col gap-2.5 text-sm {bg_infokarte}'):
                             with ui.row().classes('w-full justify-between items-center mb-1'):
                                 ui.label(t('readingstatus')).classes('text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider')
-                            status_opts = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read')}
+                            status_opts = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
                             ui.select(options=status_opts, value=seiten_status['aktueller_status'], on_change=lambda e: inline_speichern(neuer_status=e.value)).classes('w-full px-2 py-1 rounded bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700 text-xs mt-1').props(f'dense borderless {dark_prop}')
                             
                             with ui.row().classes('w-full justify-between items-center mb-1 mt-2'):
@@ -299,8 +273,9 @@ def detailseite(b_id: int):
                                     if cyc_status == 'READING':
                                         ui.label(t('book_current_cycle')).classes(f'font-bold {text_zeit_label}')
                                         ui.label(f"{t('book_started_at')}: {translations.format_localized_date(real_start) or '--'}")
-                                    elif cyc_status == 'READ':
-                                        ui.label(t('book_last_read')).classes(f'font-bold {text_zeit_read}')
+                                    elif cyc_status in ('READ', 'ABANDONED'):
+                                        ueberschrift = t('book_last_read') if cyc_status == 'READ' else t('book_last_abandoned')
+                                        ui.label(ueberschrift).classes(f'font-bold {text_zeit_read}')
                                         ui.label(f"{t('book_from')}: {translations.format_localized_date(real_start) or '--'}")
                                         ui.label(f"{t('book_to')}: {translations.format_localized_date(real_end) or '--'}")
 
@@ -360,9 +335,10 @@ def detailseite(b_id: int):
                         text_sub_fresh = 'text-slate-400' if is_dark_fresh else 'text-slate-500'
                         
                         if current_status == 'READING':
-                            c_id = database.hole_oder_erstelle_aktiven_zyklus(layout.aktiver_user_id, book_id)
-                            letzte_seite = database.hole_letzte_seite_aus_logs(c_id)
-                            logs = database.lade_logs_fuer_zyklus(c_id)
+                            # Nur lesen – das Anzeigen der Seite legt keinen Durchgang mehr an
+                            c_id = database.hole_aktiven_zyklus(layout.aktiver_user_id, book_id)
+                            letzte_seite = database.hole_letzte_seite_aus_logs(c_id) if c_id else 0
+                            logs = database.lade_logs_fuer_zyklus(c_id) if c_id else []
                             prozent = min(1.0, letzte_seite / gesamt_seiten)
                             
                             with ui.card().classes(f'w-full p-4 shadow-sm mb-4 {bg_card_fresh}'):
@@ -417,6 +393,13 @@ def detailseite(b_id: int):
                                     ui.notify(t('book_notify_reread_started'), type='info')
                                     ui.navigate.to(f'/book/{book_id}')
                                 ui.button(t('book_btn_reread'), icon='replay', on_click=reread_starten).classes('bg-emerald-600 text-white mt-1 px-4 text-xs font-semibold py-1.5 rounded shadow')
+                        elif current_status == 'ABANDONED':
+                            with ui.card().classes(f'w-full p-4 border flex flex-col gap-2 items-center text-center mb-4 {bg_card_fresh}'):
+                                ui.icon('pause_circle', size='md').classes('text-slate-400')
+                                ui.label(t('book_abandoned_title')).classes(f'text-sm font-bold {text_label}')
+                                ui.label(t('book_abandoned_subtitle')).classes(f'text-xs max-w-sm {text_sub_fresh}')
+                                ui.button(t('book_btn_resume'), icon='play_arrow', on_click=lambda: inline_speichern(neuer_status='READING')) \
+                                    .classes('bg-emerald-600 text-white mt-1 px-4 text-xs font-semibold py-1.5 rounded shadow')
                         else:
                             with ui.element('div').classes(f'p-3 rounded border border-dashed text-center text-xs italic mb-4 {bg_card_fresh}'):
                                 ui.label(t('book_hint_set_reading'))
@@ -428,10 +411,13 @@ def detailseite(b_id: int):
                                     ui.icon('history', size='sm').classes('text-blue-500 dark:text-blue-400')
                                     ui.label(t('book_past_cycles_title')).classes('text-xs font-bold text-slate-400 uppercase tracking-wider')
                                 with ui.column().classes('w-full flex flex-col gap-2 mt-1'):
-                                    for index, (cyc_id, s_at, f_at, r_cycle) in enumerate(beendete_zyklen, 1):
+                                    for index, (cyc_id, s_at, f_at, r_cycle, c_status) in enumerate(beendete_zyklen, 1):
                                         with ui.row().classes(f'w-full justify-between items-center text-xs p-2.5 rounded border shadow-xs no-wrap gap-2 {bg_log_row}'):
                                             with ui.element('div').classes('flex flex-col gap-0.5'):
-                                                ui.label(f"{index}. {t('book_label_cycle')}").classes('font-bold')
+                                                with ui.row().classes('items-center gap-2'):
+                                                    ui.label(f"{index}. {t('book_label_cycle')}").classes('font-bold')
+                                                    if c_status == 'ABANDONED':
+                                                        ui.badge(t('abandoned'), color='grey').props('dense').classes('text-[10px] px-1.5 py-0.5')
                                                 ui.label(f"🗓️ {translations.format_localized_date(s_at) or '--'} {t('book_until')} {translations.format_localized_date(f_at) or '--'}").classes(f'font-mono text-[11px] {text_sub_fresh}')
                                             with ui.row().classes('items-center gap-3 shrink-0'):
                                                 if r_cycle > 0:
@@ -447,9 +433,10 @@ def detailseite(b_id: int):
                                                                 confirm_dial.close()
                                                                 if database.loesche_reading_cycle_aus_db(target_id):
                                                                     ui.notify(t('book_notify_cycle_removed'), type='info')
-                                                                    ui_log_lang('log_book_cycle_removed', title=title, cycle=cyc_id)
-                                                                    tracking_zone_refresh.refresh()
-                                                                    if 'globales_logbuch' in refresh_registry: refresh_registry['globales_logbuch']()
+                                                                    ui_log_lang('log_book_cycle_removed', title=title, cycle=target_id)
+                                                                    # Der Buchstatus folgt dem nun neuesten Durchgang
+                                                                    seiten_status['aktueller_status'] = database.hole_aktuelle_lesezeiten(layout.aktiver_user_id, book_id)[2] or 'UNREAD'
+                                                                    refresh_registry['seite_neu_laden']()
                                                             ui.button(t('delete'), on_click=definitiv_loeschen).classes('bg-red-500 text-white')
                                                     confirm_dial.open()
                                                 ui.button(icon='delete', on_click=zyklus_loeschen).props('flat round dense size=sm').classes('text-slate-400 hover:text-red-500')
@@ -477,6 +464,8 @@ def detailseite(b_id: int):
                                                 ui.label(f"{t('book_log_until_page')} {p_page} (+{p_read} {t('pages_short')})").classes('font-bold')
                                             if cyc_status == 'READ':
                                                 ui.badge(t('book_status_finished'), color='emerald').props('dense text-color=white').classes('text-[10px] px-1.5 py-0.5')
+                                            elif cyc_status == 'ABANDONED':
+                                                ui.badge(t('abandoned'), color='grey').props('dense text-color=white').classes('text-[10px] px-1.5 py-0.5')
                                             else:
                                                 ui.badge(t('book_status_active'), color='blue').props('dense text-color=white').classes('text-[10px] px-1.5 py-0.5')
 
