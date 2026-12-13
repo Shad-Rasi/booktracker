@@ -192,16 +192,86 @@ def init_db():
             
         conn.commit()
 
-        # Automatische Migration für bestehende Datenbanken
-        try:
-            cursor.execute("ALTER TABLE user_settings ADD COLUMN api_priority TEXT DEFAULT 'isbn_de,google_books';")
-            conn.commit()
-        except sqlite3.OperationalError:
-            pass
+        # Ausstehende Datenbank-Updates (Migrationen) ausführen
+        _migrationen_ausfuehren(conn)
 
-        # Migration: Leere ISBNs auf NULL setzen, damit mehrere Bücher ohne ISBN möglich sind
-        cursor.execute("UPDATE books SET isbn_13 = NULL WHERE TRIM(isbn_13) = ''")
-        conn.commit()
+
+# =========================================================================
+# DATENBANK-MIGRATIONEN
+# =========================================================================
+# Die Datenbank trägt ihre Versionsnummer in "PRAGMA user_version". Beim Start werden
+# alle Migrationen mit höherer Nummer genau EINMAL ausgeführt – jede in einer eigenen
+# Transaktion. Vorher wird automatisch eine Sicherungskopie angelegt.
+#
+# Neue Migration hinzufügen: Funktion _migration_<nr>(cursor) schreiben und unten in
+# MIGRATIONEN eintragen. Bestehende Migrationen NIE nachträglich ändern.
+
+SICHERUNGS_DIR = Path("data/backups")
+ANZAHL_SICHERUNGEN = 5  # ältere automatische Sicherungen werden gelöscht
+
+
+def _spalte_existiert(cursor, tabelle, spalte):
+    cursor.execute(f"PRAGMA table_info({tabelle})")
+    return any(row[1] == spalte for row in cursor.fetchall())
+
+
+def _migration_1_altbestand(cursor):
+    """Fasst die früheren Behelfs-Migrationen zusammen (vor dem Migrationssystem)."""
+    # api_priority wurde nachträglich zu user_settings hinzugefügt
+    if not _spalte_existiert(cursor, 'user_settings', 'api_priority'):
+        cursor.execute("ALTER TABLE user_settings ADD COLUMN api_priority TEXT DEFAULT 'isbn_de,google_books'")
+    # Leere ISBNs auf NULL setzen, damit mehrere Bücher ohne ISBN möglich sind
+    cursor.execute("UPDATE books SET isbn_13 = NULL WHERE TRIM(isbn_13) = ''")
+
+
+MIGRATIONEN = [
+    (1, _migration_1_altbestand),
+]
+
+
+def _sicherung_anlegen(conn, ziel_version):
+    """Kopiert die Datenbank nach data/backups/, bevor Migrationen laufen."""
+    SICHERUNGS_DIR.mkdir(parents=True, exist_ok=True)
+    zeit = datetime.now().strftime('%Y%m%d-%H%M%S')
+    ziel = SICHERUNGS_DIR / f"database_vor_v{ziel_version}_{zeit}.db"
+    with sqlite3.connect(ziel) as kopie:
+        conn.backup(kopie)  # konsistente Kopie über die SQLite-Backup-API
+    kopie.close()
+
+    # Nur die neuesten automatischen Sicherungen behalten
+    alte = sorted(SICHERUNGS_DIR.glob("database_vor_v*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for datei in alte[ANZAHL_SICHERUNGEN:]:
+        try:
+            datei.unlink()
+        except OSError:
+            pass
+    return ziel
+
+
+def _migrationen_ausfuehren(conn):
+    cursor = conn.cursor()
+    version = cursor.execute("PRAGMA user_version").fetchone()[0]
+    ausstehend = [(nr, funktion) for nr, funktion in MIGRATIONEN if nr > version]
+    if not ausstehend:
+        return
+
+    # Sicherung nur, wenn es überhaupt schon Daten gibt (nicht bei einer frischen Datenbank)
+    hat_daten = cursor.execute("SELECT EXISTS(SELECT 1 FROM books)").fetchone()[0]
+    if hat_daten:
+        pfad = _sicherung_anlegen(conn, ausstehend[-1][0])
+        print(f"[Datenbank] Sicherung vor Update angelegt: {pfad}", flush=True)
+
+    for nr, funktion in ausstehend:
+        try:
+            cursor.execute("BEGIN")
+            funktion(cursor)
+            cursor.execute(f"PRAGMA user_version = {int(nr)}")
+            conn.commit()
+            print(f"[Datenbank] Update {nr} ({funktion.__name__}) ausgeführt", flush=True)
+        except Exception:
+            conn.rollback()
+            print(f"[Datenbank] FEHLER bei Update {nr} ({funktion.__name__}) – Änderungen zurückgerollt", flush=True)
+            raise
 
 
 def hole_buch_durch_isbn(isbn):
