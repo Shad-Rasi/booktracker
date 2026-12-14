@@ -83,6 +83,18 @@ def test_ein_tag_ohne_eintraege_ist_nicht_das_schnellste(recap):
     assert (r['schnellstes']['title'], r['schnellstes']['tage']) == ('Echt an einem Tag', 1)
 
 
+def test_collage_waehlt_bei_vielen_buechern_die_besten(recap):
+    viele = [_d(i, i, f'Buch {i}', '2026-01-01', f'2026-{1 + i % 12:02d}-{1 + i % 28:02d}', 100) for i in range(1, 81)]
+    viele.sort(key=lambda d: d['finished_at'])
+    r = recap.berechne_recap(viele, [], '2026', bewertungen={5: 5, 70: 4})
+    assert len(r['collage_ids']) == recap.COLLAGE_MAX and r['collage_rest'] == 80 - recap.COLLAGE_MAX
+    assert {5, 70} <= set(r['collage_ids']), "bestbewertete bleiben drin"
+    assert r['collage_ids'] == [b for b in r['buecher_ids'] if b in set(r['collage_ids'])], "Lesereihenfolge"
+    wenige = recap.berechne_recap(viele[:10], [], '2026')
+    assert wenige['collage_rest'] == 0 and len(wenige['collage_ids']) == 10
+    assert recap.collage_groesse(30)[0] != recap.collage_groesse(31)[0] != recap.collage_groesse(57)[0]
+
+
 def test_laengste_serie(recap):
     tage = {date(2025, 1, 1), date(2025, 1, 2), date(2025, 1, 4), date(2025, 1, 5), date(2025, 1, 6)}
     assert recap._laengste_serie(tage) == 3

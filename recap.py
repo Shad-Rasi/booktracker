@@ -37,6 +37,18 @@ def _laengste_serie(tage):
     return beste
 
 
+COLLAGE_MAX = 71  # höchstens so viele Cover in der Collage (+ eine Kachel "+N weitere")
+
+
+def collage_groesse(anzahl):
+    """Covergröße und Abstand der Collage – je mehr Bücher, desto kleiner (passt auf eine Karte)."""
+    if anzahl <= 30:
+        return 'w-12 md:w-14', 'gap-2'
+    if anzahl <= 56:
+        return 'w-9 md:w-11', 'gap-1.5'
+    return 'w-7 md:w-9', 'gap-1'
+
+
 def berechne_recap(durchgaenge, lese_logs, jahr, genres_je_buch=None, bewertungen=None):
     """Alle Werte für den Rückblick auf `jahr` ('2026') oder None, wenn in dem Jahr
     weder ein Buch beendet noch eine Seite gelesen wurde.
@@ -97,6 +109,16 @@ def berechne_recap(durchgaenge, lese_logs, jahr, genres_je_buch=None, bewertunge
     buecher = list({d['book_id']: d for d in reversed(gelesen)}.values())[::-1]
     lieblinge = [d for d in buecher if bewertungen.get(d['book_id'], 0) == 5]
 
+    # Collage: alle Bücher; sind es zu viele, die bestbewerteten (dann die zuletzt beendeten) –
+    # gezeigt weiter in Lesereihenfolge. Der Rest erscheint als "+N weitere".
+    ids = [d['book_id'] for d in buecher]
+    if len(ids) > COLLAGE_MAX:
+        rang = {b: i for i, b in enumerate(ids)}
+        auswahl = set(sorted(ids, key=lambda b: (bewertungen.get(b, 0), rang[b]), reverse=True)[:COLLAGE_MAX])
+        collage = [b for b in ids if b in auswahl]
+    else:
+        collage = ids
+
     # Seiten pro Tag: im laufenden Jahr bis heute, sonst übers ganze Jahr
     heute = date.today()
     jahres_tage = (heute - date(int(jahr), 1, 1)).days + 1 if int(jahr) == heute.year else \
@@ -120,7 +142,9 @@ def berechne_recap(durchgaenge, lese_logs, jahr, genres_je_buch=None, bewertunge
         'top_genre': top_genre,
         'lieblinge': lieblinge,
         'wieder_gelesen': wieder,
-        'buecher_ids': [d['book_id'] for d in buecher],
+        'buecher_ids': ids,
+        'collage_ids': collage,
+        'collage_rest': len(ids) - len(collage),
     }
 
 
@@ -199,14 +223,18 @@ def karten_rendern(d, name):
     def klein(text):
         ui.label(text).classes('text-sm md:text-base opacity-90 max-w-md')
 
-    def cover_reihe(book_ids, groesse='w-16'):
-        with ui.row().classes('justify-center gap-2 flex-wrap max-w-xl'):
+    def cover_reihe(book_ids, groesse='w-16', abstand='gap-2', rest=0):
+        rahmen = f'{groesse} aspect-[2/3] shrink-0 rounded shadow-lg overflow-hidden'
+        with ui.row().classes(f'justify-center {abstand} flex-wrap max-w-xl'):
             for b_id in book_ids:
                 url = database.hole_cover_url(b_id)
                 if url != '/covers/placeholder.jpg':
                     # Fester 2:3-Rahmen: Cover mit anderem Seitenverhältnis werden beschnitten, nicht verzerrt
-                    with ui.element('div').classes(f'{groesse} aspect-[2/3] shrink-0 rounded shadow-lg overflow-hidden bg-black/20'):
+                    with ui.element('div').classes(f'{rahmen} bg-black/20'):
                         ui.image(url).classes('w-full h-full').props('fit=cover')
+            if rest:
+                with ui.element('div').classes(f'{rahmen} bg-white/20 flex items-center justify-center'):
+                    ui.label(f'+{rest}').classes('text-xs md:text-sm font-bold')
 
     with ui.carousel(animated=True, arrows=True, navigation=True) \
             .props('swipeable control-color=white padding height=min(75vh,640px)') \
@@ -296,10 +324,17 @@ def karten_rendern(d, name):
                 mittel(t('recap_reread'))
                 klein(' · '.join(b['title'] for b in d['wieder_gelesen'][:3]))
 
+        if d['collage_ids']:
+            with karte('collections_bookmark'):
+                mittel(t('recap_outro').format(jahr=d['jahr']))
+                groesse, abstand = collage_groesse(len(d['collage_ids']) + (1 if d['collage_rest'] else 0))
+                cover_reihe(d['collage_ids'], groesse, abstand, d['collage_rest'])
+
         with karte('celebration'):
-            mittel(t('recap_outro').format(jahr=d['jahr']))
-            cover_reihe(d['buecher_ids'][:24], 'w-12 md:w-14')
-            klein(t('recap_outro_sub'))
+            gross('📚')
+            mittel(t('recap_outro_sub'))
+            klein(t('recap_outro_summary').format(
+                buecher=d['buecher'], seiten=f"{d['seiten']:,}".replace(',', '.'), lesetage=d['lesetage']))
 
 
 def recap_knopf():
