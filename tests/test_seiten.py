@@ -172,6 +172,21 @@ async def test_abgeschaltete_funktion_verschwindet_aus_menue(user: User):
     await user.should_see('Funktionen')
 
 
+async def test_haushalte_in_auswahl_und_einstellungen(user: User):
+    import database
+    await user.open('/settings')
+    await user.should_see('Haushalte')
+    await user.should_see('Mein Haushalt')
+
+    wg = database.lege_haushalt_an('WG')
+    database.speichere_user_in_db('Ben', wg)
+    await user.open('/')
+    # Bei zwei Haushalten steht der Haushalt in der Nutzerauswahl hinter dem Namen
+    auswahl = [e for e in user.find(ui.select).elements if 'Ben · WG' in getattr(e, 'options', {}).values()]
+    assert auswahl, "Nutzerauswahl zeigt den Haushalt"
+    database.loesche_user_aus_db(database.get_user_id_by_name('Ben'))
+
+
 async def test_uebersichtsseiten_rendern(user: User):
     for seite in ('/statistics', '/genres', '/series', '/authors', '/settings', '/add'):
         await user.open(seite)

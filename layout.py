@@ -217,9 +217,16 @@ def basis_layout(titel_key: str = None):
     
     current_user_id = aktiver_user_id()
     
-    alle_user = database.lade_alle_user()
-    user_options = {u[0]: u[1] for u in alle_user}
-    
+    alle_user = database.lade_user_mit_haushalt()
+    user_namen = {u['id']: u['name'] for u in alle_user}
+    # Bei mehreren Haushalten steht der Haushalt hinter dem Namen, sortiert nach Haushalt
+    mehrere_haushalte = len({u['household_id'] for u in alle_user}) > 1
+    if mehrere_haushalte:
+        user_options = {u['id']: f"{u['name']} · {u['household_name']}"
+                        for u in sorted(alle_user, key=lambda u: (u['household_name'].lower(), u['name'].lower()))}
+    else:
+        user_options = dict(user_namen)
+
     if current_user_id not in user_options and user_options:
         current_user_id = list(user_options.keys())[0]
         setze_aktiven_user(current_user_id)
@@ -308,7 +315,7 @@ def basis_layout(titel_key: str = None):
                     setze_aktiven_user(e.value)
                     ui.run_javascript('window.location.reload()')
 
-                ui.select(options=user_options, value=current_user_id, on_change=user_wechseln).props('dark dense options-dense borderless').classes('w-36 text-white text-sm font-bold bg-slate-700 px-2 py-1 rounded')
+                ui.select(options=user_options, value=current_user_id, on_change=user_wechseln).props('dark dense options-dense borderless').classes(('w-56' if mehrere_haushalte else 'w-36') + ' text-white text-sm font-bold bg-slate-700 px-2 py-1 rounded')
                 ui.separator().props('vertical').classes('bg-slate-600 h-6')
 
                 def sprache_wechseln(e):
@@ -331,7 +338,7 @@ def basis_layout(titel_key: str = None):
                 .props('flat dense size=sm') \
                 .classes('text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-800/80 backdrop-blur-md shadow-sm border border-slate-200 dark:border-slate-700 px-2 rounded-full flex items-center gap-1'):
                 
-                ui.label(user_options.get(current_user_id, t('user'))).classes('text-[11px] font-semibold tracking-wide pr-1')
+                ui.label(user_namen.get(current_user_id, t('user'))).classes('text-[11px] font-semibold tracking-wide pr-1')
 
         with ui.dialog() as steuerzentrum_modal, ui.card().classes(f'w-full max-w-sm p-5 gap-4 rounded-2xl shadow-xl {bg_modal_card}'):
             with ui.row().classes('w-full justify-between items-center border-b border-slate-200 dark:border-slate-700 pb-2'):

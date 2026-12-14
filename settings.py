@@ -609,7 +609,7 @@ def einstellungen_seite():
                                 ui.notify(t('error_empty_name'), type='warning')
                                 return
                             
-                            if database.speichere_user_in_db(name):
+                            if database.speichere_user_in_db(name, database.haushalt_von(layout.aktiver_user_id())):
                                 ui.notify(f'{t("user")} "{name}" {t("notify_user_added")}', type='positive')
                                 ui_log_lang('log_create_user_success', name=name)
                                 
@@ -649,6 +649,99 @@ def einstellungen_seite():
                                         ui.button(icon='close', on_click=user_loeschen_klick).props('round dense flat size=sm').classes('text-red-500 hover:bg-red-900/30')
                     user_liste_refresh()
 
+                # SEKTION 2a: HAUSHALTE (getrennte Büchereien)
+                with ui.card().classes(f'w-full p-6 border shadow-sm {bg_card}'):
+                    ui.label(t('households_title')).classes(f'text-lg font-bold {text_main}')
+                    ui.label(t('households_subtitle')).classes(f'text-xs {text_sub} mb-3')
+
+                    def neu_laden(meldung):
+                        # Haushalte ändern Nutzerauswahl, Regal und Standorte -> ganze Seite neu aufbauen
+                        ui.notify(meldung, type='positive')
+                        ui.navigate.to('/settings')
+
+                    with ui.row().classes('w-full items-center gap-3 no-wrap mb-4'):
+                        neuer_haushalt_input = ui.input(label=t('household_name')).classes('flex-1 px-1').props('outlined dense')
+
+                        def haushalt_anlegen():
+                            name = (neuer_haushalt_input.value or '').strip()
+                            if not name:
+                                ui.notify(t('error_empty_name'), type='warning')
+                                return
+                            if database.lege_haushalt_an(name) is None:
+                                ui.notify(t('error_household_exists'), type='negative')
+                                return
+                            ui_log_lang(f"[Settings] Haushalt angelegt: {name}")
+                            neu_laden(f'"{name}" {t("notify_household_added")}')
+                        ui.button(icon='add_home', on_click=haushalt_anlegen).classes('bg-slate-700 text-white p-2.5 rounded shadow-sm')
+
+                    ui.separator().classes('my-2 dark:bg-slate-700')
+
+                    def umbenennen_dialog(haushalt):
+                        with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
+                            ui.label(t('household_rename')).classes('text-sm font-bold')
+                            name_input = ui.input(label=t('household_name'), value=haushalt['name']).classes('w-full').props('outlined dense autofocus')
+
+                            def speichern():
+                                name = (name_input.value or '').strip()
+                                if not name:
+                                    ui.notify(t('error_empty_name'), type='warning')
+                                elif not database.benenne_haushalt_um(haushalt['id'], name):
+                                    ui.notify(t('error_household_exists'), type='negative')
+                                else:
+                                    dialog.close()
+                                    neu_laden(t('notify_household_renamed'))
+                            with ui.row().classes('w-full justify-end gap-2'):
+                                ui.button(t('cancel'), on_click=dialog.close).classes('text-slate-500').props('flat')
+                                ui.button(t('save'), on_click=speichern).classes('bg-slate-700 text-white')
+                        dialog.open()
+
+                    def haushalt_loeschen(haushalt):
+                        if database.loesche_haushalt(haushalt['id']):
+                            ui_log_lang(f"[Settings] Haushalt gelöscht: {haushalt['name']}")
+                            neu_laden(f'"{haushalt["name"]}" {t("notify_household_deleted")}')
+                        else:
+                            ui.notify(t('household_delete_hint'), type='warning')
+
+                    def person_holen(user, haushalt):
+                        if database.setze_haushalt_von_user(user['id'], haushalt['id']):
+                            ui_log_lang(f"[Settings] {user['name']} -> Haushalt {haushalt['name']}")
+                            neu_laden(t('notify_person_moved').format(name=user['name'], household=haushalt['name']))
+
+                    haushalte = database.lade_haushalte()
+                    personen = database.lade_user_mit_haushalt()
+                    mein_haushalt = database.haushalt_von(layout.aktiver_user_id())
+                    with ui.column().classes('w-full gap-3'):
+                        for h in haushalte:
+                            mitglieder = [p for p in personen if p['household_id'] == h['id']]
+                            andere = {p['id']: f"{p['name']} ({p['household_name']})" for p in personen if p['household_id'] != h['id']}
+                            with ui.element('div').classes('w-full rounded-lg border border-slate-200 dark:border-slate-700 p-3 flex flex-col gap-2'):
+                                with ui.row().classes('w-full items-center gap-2 no-wrap'):
+                                    ui.icon('home', size='sm').classes('text-slate-500 dark:text-slate-400')
+                                    ui.label(h['name']).classes(f'font-bold {text_main} truncate')
+                                    if h['id'] == mein_haushalt:
+                                        ui.badge(t('household_yours'), color='blue').classes('text-[10px]')
+                                    ui.space()
+                                    ui.label(f"{h['buecher']} {t('household_books')}").classes(f'text-xs {text_sub} whitespace-nowrap')
+                                    ui.button(icon='edit', on_click=lambda h=h: umbenennen_dialog(h)) \
+                                        .props('round dense flat size=sm').classes('text-slate-500').tooltip(t('household_rename'))
+                                    leer = h['personen'] == 0 and h['buecher'] == 0
+                                    loeschen = ui.button(icon='delete', on_click=lambda h=h: haushalt_loeschen(h)) \
+                                        .props('round dense flat size=sm').classes('text-red-500' if leer else 'text-slate-300 dark:text-slate-600')
+                                    loeschen.tooltip(t('delete') if leer else t('household_delete_hint'))
+
+                                with ui.element('div').classes('flex flex-wrap gap-2'):
+                                    if not mitglieder:
+                                        ui.label(t('household_no_persons')).classes(f'text-xs italic {text_sub}')
+                                    for p in mitglieder:
+                                        with ui.element('div').classes(f'flex items-center rounded-full px-3 py-1 gap-1 shadow-sm {bg_pill}'):
+                                            ui.icon('person', size='xs')
+                                            ui.label(p['name']).classes('text-sm font-medium')
+
+                                if andere:
+                                    ui.select(options=andere, label=t('household_add_person'),
+                                              on_change=lambda e, h=h: person_holen(next(p for p in personen if p['id'] == e.value), h)) \
+                                        .classes('w-full').props('outlined dense options-dense')
+
                 # SEKTION 3: STANDORTVERWALTUNG
                 with ui.card().classes(f'w-full p-6 border shadow-sm min-h-[300px] {bg_card}'):
                     ui.label(t('manage_locations')).classes(f'text-lg font-bold {text_main} mb-2')
@@ -660,7 +753,7 @@ def einstellungen_seite():
                             if not name:
                                 ui.notify(t('error_empty_name'), type='warning')
                                 return
-                            if database.speichere_regal_in_db(name):
+                            if database.speichere_regal_in_db(layout.aktiver_user_id(), name):
                                 ui.notify(f'"{name}" {t("notify_location_added")}', type='positive')
                                 ui_log_lang('log_create_shelf_success', name=name)
                                 neues_regal_input.value = ''
@@ -675,7 +768,7 @@ def einstellungen_seite():
                     
                     @ui.refreshable
                     def regal_liste_refresh():
-                        regale = database.lade_alle_regale()
+                        regale = database.lade_alle_regale(layout.aktiver_user_id())
                         with ui.element('div').classes('flex flex-wrap gap-2'):
                             for r_id, r_name in regale:
                                 with ui.element('div').classes(f'flex items-center rounded-full pl-3 pr-1 py-1 gap-2 shadow-sm {bg_pill}'):
