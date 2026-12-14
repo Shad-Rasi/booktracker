@@ -37,17 +37,13 @@ def formular_rendern(edit_id=None, daten=None):
     genre_liste_auswahl = [g[1] for g in globale_genres]
     bereits_zugeordnete_genres = database.lade_genres_eines_buches(edit_id, layout.aktiver_user_id()) if ist_edit else []
     
-    user_ui = database.lade_user_settings(layout.aktiver_user_id())
-    is_dark = user_ui['dark_mode']
     
-    dark_prop = 'dark' if is_dark else ''
-    select_prop = 'dark popup-content-class="dark"' if is_dark else ''
     
-    bg_card = 'bg-slate-800 border-slate-700' if is_dark else 'bg-slate-50 border-slate-200'
-    bg_sub_section = 'bg-slate-900/40 border-slate-700/50' if is_dark else 'bg-white border-slate-200/60'
-    text_main = 'text-slate-100' if is_dark else 'text-slate-800'
-    text_sub = 'text-slate-400' if is_dark else 'text-slate-500'
-    text_switch = 'text-slate-200' if is_dark else 'text-slate-700'
+    bg_card = 'bg-slate-50 border-slate-200 dark:bg-slate-800 dark:border-slate-700'
+    bg_sub_section = 'bg-[#fff] border-slate-200/60 dark:bg-slate-900/40 dark:border-slate-700/50'
+    text_main = 'text-slate-800 dark:text-slate-100'
+    text_sub = 'text-slate-500 dark:text-slate-400'
+    text_switch = 'text-slate-700 dark:text-slate-200'
     
     def feld(spalte, standard="", leer_ersetzen=False, none_ersetzen=False):
         """Wert aus der Buchzeile; ohne Buch (Neuanlage) der Standardwert.
@@ -96,8 +92,7 @@ def formular_rendern(edit_id=None, daten=None):
 
     def duplikat_dialog_zeigen(book_id, buch_titel):
         """Dialog statt ui.notify: Eine Benachrichtigung würde beim Seitenwechsel verschluckt."""
-        style_dialog = 'background-color: #1e293b; color: #f8fafc;' if is_dark else ''
-        with ui.dialog() as dialog, ui.card().classes('p-5 w-full max-w-sm flex flex-col gap-3').style(style_dialog):
+        with ui.dialog() as dialog, ui.card().classes('p-5 w-full max-w-sm flex flex-col gap-3 dark:bg-slate-800 dark:text-slate-50'):
             ui.label(t('book_exists_title')).classes('text-lg font-bold text-amber-600 dark:text-amber-400')
             ui.label(f'"{buch_titel}" {t("book_exists_text")}').classes('text-sm')
             with ui.row().classes('w-full justify-end gap-2 mt-2'):
@@ -192,29 +187,29 @@ def formular_rendern(edit_id=None, daten=None):
                 # ISBN-Suche
                 with ui.row().classes('w-full items-center gap-2 flex-col sm:flex-row flex-nowrap'):
                     if not ist_edit:
-                        isbn_input = ui.input(label=t('isbn_label'), value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                        isbn_input = ui.input(label=t('isbn_label'), value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense')
                         search_btn = ui.button(t('search')).classes('w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white px-4 h-[40px] rounded')
                     else:
-                        isbn_input = ui.input(label='ISBN 13', value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props(f'outlined dense readonly {dark_prop}')
+                        isbn_input = ui.input(label='ISBN 13', value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense readonly')
 
                 # Titel & Untertitel
                 with ui.row().classes('w-full gap-4 flex-col md:flex-row md:flex-nowrap'):
-                    titel_input = ui.input(label=t('title'), value=db_titel).classes('w-full md:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
-                    subtitle_input = ui.input(label=t('subtitle'), value=db_subtitle).classes('w-full md:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                    titel_input = ui.input(label=t('title'), value=db_titel).classes('w-full md:flex-1 dark:bg-slate-900').props('outlined dense')
+                    subtitle_input = ui.input(label=t('subtitle'), value=db_subtitle).classes('w-full md:flex-1 dark:bg-slate-900').props('outlined dense')
                 
                 # Autor & Verlag
                 with ui.row().classes('w-full gap-4 flex-col md:flex-row md:flex-nowrap'):
-                    autor_input = ui.input(label=t('author'), value=db_autor).classes('w-full md:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
-                    publisher_input = ui.input(label=t('publisher'), value=db_publisher).classes('w-full md:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                    autor_input = ui.input(label=t('author'), value=db_autor).classes('w-full md:flex-1 dark:bg-slate-900').props('outlined dense')
+                    publisher_input = ui.input(label=t('publisher'), value=db_publisher).classes('w-full md:flex-1 dark:bg-slate-900').props('outlined dense')
 
                 # Kennzahlen
                 with ui.row().classes('w-full items-center gap-3 mt-1 flex-wrap'):
-                    seiten_input = ui.number(label=t('pages'), value=db_seiten, format='%d').classes('flex-1 min-w-[80px] sm:w-24 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
-                    isbn_10_input = ui.input(label='ISBN 10', value=db_isbn_10).classes('flex-1 min-w-[130px] sm:w-36 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
-                    pub_date_input = ui.input(label=t('published_date'), value=db_published_date).classes('flex-1 min-w-[130px] sm:w-36 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                    seiten_input = ui.number(label=t('pages'), value=db_seiten, format='%d').classes('flex-1 min-w-[80px] sm:w-24 dark:bg-slate-900').props('outlined dense')
+                    isbn_10_input = ui.input(label='ISBN 10', value=db_isbn_10).classes('flex-1 min-w-[130px] sm:w-36 dark:bg-slate-900').props('outlined dense')
+                    pub_date_input = ui.input(label=t('published_date'), value=db_published_date).classes('flex-1 min-w-[130px] sm:w-36 dark:bg-slate-900').props('outlined dense')
                     
                     sprach_optionen = {'de': t('lang_de'), 'en': t('lang_en'), 'fr': 'Français', 'es': 'Español', 'it': 'Italiano'}
-                    lang_input = ui.select(options=sprach_optionen, value=db_language, label=t('language')).classes('flex-1 min-w-[130px] sm:w-36 dark:bg-slate-900').props(f'outlined dense {select_prop}')
+                    lang_input = ui.select(options=sprach_optionen, value=db_language, label=t('language')).classes('flex-1 min-w-[130px] sm:w-36 dark:bg-slate-900').props('outlined dense')
                     
                     with ui.expansion(t('manage_genres'), icon='local_offer').classes('w-full border rounded-lg bg-slate-100/50 dark:bg-slate-900/30 dark:border-slate-700/50'):
                         with ui.element('div').classes('p-4 w-full'):
@@ -230,26 +225,26 @@ def formular_rendern(edit_id=None, daten=None):
                 # Format, Besitzstatus, Menge & Lagerort
                 with ui.row().classes('w-full items-center gap-3 flex-wrap mt-1'):
                     format_options = {'PHYSICAL': t('PHYSICAL'), 'AUDIOBOOK': t('AUDIOBOOK'), 'EBOOK': t('EBOOK')}
-                    format_input = ui.select(options=format_options, value=db_format, label=t('format')).classes('flex-1 min-w-[140px] sm:w-40 dark:bg-slate-900').props(f'outlined dense {select_prop}')
+                    format_input = ui.select(options=format_options, value=db_format, label=t('format')).classes('flex-1 min-w-[140px] sm:w-40 dark:bg-slate-900').props('outlined dense')
                     
                     ownership_options = {'OWNED': t('OWNED'), 'BORROWED': t('BORROWED'), 'LENT': t('LENT'), 'GIVEN_AWAY': t('ownership_given_away')}
-                    ownership_input = ui.select(options=ownership_options, value=db_ownership, label=t('ownership')).classes('flex-1 min-w-[140px] sm:w-36 dark:bg-slate-900').props(f'outlined dense {select_prop}')
+                    ownership_input = ui.select(options=ownership_options, value=db_ownership, label=t('ownership')).classes('flex-1 min-w-[140px] sm:w-36 dark:bg-slate-900').props('outlined dense')
                     
-                    quantity_input = ui.number(label=t('quantity'), value=db_quantity, format='%d').classes('w-20 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                    quantity_input = ui.number(label=t('quantity'), value=db_quantity, format='%d').classes('w-20 dark:bg-slate-900').props('outlined dense')
                     
                     regale_options = {r[0]: r[1] for r in regale}
-                    location_input = ui.select(options=regale_options, value=db_location_id, label=t('location')).classes('flex-1 min-w-[200px] sm:w-56 dark:bg-slate-900').props(f'outlined dense {select_prop}')
+                    location_input = ui.select(options=regale_options, value=db_location_id, label=t('location')).classes('flex-1 min-w-[200px] sm:w-56 dark:bg-slate-900').props('outlined dense')
 
                 # Mitwirkende Expandable
                 with ui.row().classes('w-full'):
                     with ui.expansion(t('contributors'), icon='people').classes(f'w-full border rounded-lg bg-slate-100/50 dark:bg-slate-900/30 dark:border-slate-700/50'):
                         with ui.column().classes('w-full p-4 gap-4'):
                             with ui.row().classes('w-full gap-4 flex-col sm:flex-row sm:flex-nowrap'):
-                                translator_input = ui.input(label=t('translator'), value=db_translator).classes('w-full sm:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
-                                narrator_input = ui.input(label=t('narrator'), value=db_narrator).classes('w-full sm:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                                translator_input = ui.input(label=t('translator'), value=db_translator).classes('w-full sm:flex-1 dark:bg-slate-900').props('outlined dense')
+                                narrator_input = ui.input(label=t('narrator'), value=db_narrator).classes('w-full sm:flex-1 dark:bg-slate-900').props('outlined dense')
                             with ui.row().classes('w-full gap-4 flex-col sm:flex-row sm:flex-nowrap'):
-                                illustrator_input = ui.input(label=t('illustrator'), value=db_illustrator).classes('w-full sm:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
-                                editor_input = ui.input(label=t('editor'), value=db_editor).classes('w-full sm:flex-1 dark:bg-slate-900').props(f'outlined dense {dark_prop}')
+                                illustrator_input = ui.input(label=t('illustrator'), value=db_illustrator).classes('w-full sm:flex-1 dark:bg-slate-900').props('outlined dense')
+                                editor_input = ui.input(label=t('editor'), value=db_editor).classes('w-full sm:flex-1 dark:bg-slate-900').props('outlined dense')
 
                 # Buchreihe
                 with ui.row().classes(f'w-full items-center gap-3 mt-1 p-3 rounded-lg border flex-wrap {bg_sub_section}'):
@@ -261,7 +256,7 @@ def formular_rendern(edit_id=None, daten=None):
                         value=db_s_name.strip() if db_s_name else None, 
                         label=t('series_name')
                     ).classes('flex-1 min-w-[200px] sm:w-72 dark:bg-slate-900') \
-                    .props(f'outlined dense use-input hide-selected fill-input input-debounce="0" new-value-mode="add" {select_prop}') \
+                    .props('outlined dense use-input hide-selected fill-input input-debounce="0" new-value-mode="add"') \
                     .bind_visibility_from(series_checkbox, 'value')
 
                     def filter_reihen(e):
@@ -271,10 +266,10 @@ def formular_rendern(edit_id=None, daten=None):
                             reihenname_input.value = e.args[0]
 
                     reihenname_input.on('filter', filter_reihen)                                              
-                    band_input = ui.number(label=t('series_num'), value=db_s_num, format='%d').classes('w-24 dark:bg-slate-900').props(f'outlined dense {dark_prop}').bind_visibility_from(series_checkbox, 'value')
+                    band_input = ui.number(label=t('series_num'), value=db_s_num, format='%d').classes('w-24 dark:bg-slate-900').props('outlined dense').bind_visibility_from(series_checkbox, 'value')
 
                 # Beschreibung
-                desc_input = ui.textarea(label=t('description'), value=db_description).classes('w-full dark:bg-slate-900').props(f'outlined rows=4 {dark_prop}')
+                desc_input = ui.textarea(label=t('description'), value=db_description).classes('w-full dark:bg-slate-900').props('outlined rows=4')
             
             # =========================================================================
             # BLOCK 2: PERSÖNLICHE NUTZER-STEUERUNG
@@ -285,13 +280,13 @@ def formular_rendern(edit_id=None, daten=None):
                 # Status, Rating, Daten
                 with ui.row().classes('w-full items-center gap-3 flex-wrap'):
                     status_options = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
-                    status_input = ui.select(options=status_options, value=db_status, label=t('status')).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props(f'outlined dense {select_prop}')
+                    status_input = ui.select(options=status_options, value=db_status, label=t('status')).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props('outlined dense')
                     
                     rating_options = {i: (t('none') if i == 0 else f'{i} {t("stars" if i > 1 else "star")}') for i in range(6)}
-                    rating_input = ui.select(options=rating_options, value=db_rating, label=t('rating')).classes('flex-1 min-w-[140px] sm:w-40 dark:bg-slate-900').props(f'outlined dense {select_prop}')
+                    rating_input = ui.select(options=rating_options, value=db_rating, label=t('rating')).classes('flex-1 min-w-[140px] sm:w-40 dark:bg-slate-900').props('outlined dense')
                     
-                    start_date_input = ui.input(label=t('start'), value=db_start).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props(f'type=date outlined dense {dark_prop}')
-                    end_date_input = ui.input(label=t('end'), value=db_end).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props(f'type=date outlined dense {dark_prop}')
+                    start_date_input = ui.input(label=t('start'), value=db_start).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props('type=date outlined dense')
+                    end_date_input = ui.input(label=t('end'), value=db_end).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props('type=date outlined dense')
 
             # --- FOOTER BUTTONS ---
             with ui.row().classes('w-full gap-3 mt-2 flex-col-reverse sm:flex-row sm:justify-end pb-12 sm:pb-0'):

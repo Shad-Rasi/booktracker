@@ -208,7 +208,7 @@ def import_datei_lesen(content):
     return buecher_liste
 
 
-async def handle_upload(e, status_container, upload_element, is_dark):
+async def handle_upload(e, status_container, upload_element):
     try:
         content = (await e.file.read()).decode('utf-8')
         buecher_liste = import_datei_lesen(content)
@@ -428,17 +428,12 @@ def werksreset_ausfuehren():
 
 @ui.page('/settings')
 def einstellungen_seite():
-    user_ui = database.lade_user_settings(layout.aktiver_user_id())
-    is_dark = user_ui['dark_mode']
     
-    dark_prop = 'dark' if is_dark else ''
-    select_prop = 'dark popup-content-class="dark"' if is_dark else ''
-    style_modal = 'background-color: #1e293b; color: #f8fafc;' if is_dark else ''
     
-    bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark else 'bg-slate-50 border-slate-200 text-slate-700'
-    bg_pill = 'bg-slate-900 text-slate-200' if is_dark else 'bg-slate-200 text-slate-700'
-    text_main = 'text-slate-100' if is_dark else 'text-slate-700'
-    text_sub = 'text-slate-400' if is_dark else 'text-slate-500'
+    bg_card = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
+    bg_pill = 'bg-slate-200 text-slate-700 dark:bg-slate-900 dark:text-slate-200'
+    text_main = 'text-slate-700 dark:text-slate-100'
+    text_sub = 'text-slate-500 dark:text-slate-400'
 
     with basis_layout('settings'):
         ui.label(t('settings_title')).classes(f'text-2xl font-bold mb-2 {text_main}')
@@ -491,7 +486,7 @@ def einstellungen_seite():
                             value=current_settings['view_mode'],
                             label=t('shelf_view_mode'),
                             on_change=ui_einstellungen_speichern
-                        ).classes('w-64 px-1').props(f'outlined dense {select_prop}')
+                        ).classes('w-64 px-1').props('outlined dense')
                         
                         dark_switch = ui.switch(
                             t('activate_darkmode'), 
@@ -574,7 +569,7 @@ def einstellungen_seite():
                     ui.label(t('user_management')).classes(f'text-lg font-bold {text_main} mb-2')
                     
                     with ui.row().classes('w-full items-center gap-3 no-wrap mb-4'):
-                        neuer_user_input = ui.input(label=t('new_username')).classes('flex-1 px-1').props(f'outlined dense {dark_prop}')
+                        neuer_user_input = ui.input(label=t('new_username')).classes('flex-1 px-1').props('outlined dense')
                         async def user_speichern():
                             name = neuer_user_input.value.strip()
                             if not name:
@@ -606,7 +601,7 @@ def einstellungen_seite():
                                         ui.badge(t('active'), color='blue').classes('text-[10px]')
                                     else:
                                         async def user_loeschen_klick(id_zu_loeschen=u_id, name_zu_loeschen=u_name):
-                                            with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4').style(style_modal):
+                                            with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
                                                 ui.label(f'{t("confirm_delete_user_text")} "{name_zu_loeschen}"?').classes('text-sm mb-4')
                                                 with ui.row().classes('w-full justify-end gap-3'):
                                                     ui.button(t('cancel'), on_click=dialog.close).classes('text-slate-500').props('flat')
@@ -626,7 +621,7 @@ def einstellungen_seite():
                     ui.label(t('manage_locations')).classes(f'text-lg font-bold {text_main} mb-2')
                     
                     with ui.row().classes('w-full items-center gap-3 no-wrap mb-4'):
-                        neues_regal_input = ui.input(label=t('location_name')).classes('flex-1 px-1').props(f'outlined dense {dark_prop}')
+                        neues_regal_input = ui.input(label=t('location_name')).classes('flex-1 px-1').props('outlined dense')
                         async def regal_speichern():
                             name = neues_regal_input.value.strip()
                             if not name:
@@ -653,7 +648,7 @@ def einstellungen_seite():
                                 with ui.element('div').classes(f'flex items-center rounded-full pl-3 pr-1 py-1 gap-2 shadow-sm {bg_pill}'):
                                     ui.label(r_name).classes('text-sm font-medium')
                                     async def regal_loeschen_klick(id_zu_loeschen=r_id, name_zu_loeschen=r_name):
-                                        with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4').style(style_modal):
+                                        with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
                                             ui.label(f'"{name_zu_loeschen}" {t("confirm_delete_location_text")}').classes('text-sm mb-4')
                                             with ui.row().classes('w-full justify-end gap-2'):
                                                 ui.button(t('cancel'), on_click=dialog.close).classes('text-slate-500').props('flat')
@@ -673,7 +668,7 @@ def einstellungen_seite():
                     ui.label(t('manage_genres')).classes(f'text-lg font-bold {text_main} mb-2')
                     
                     with ui.row().classes('w-full items-center gap-3 no-wrap mb-4'):
-                        neues_genre_input = ui.input(label=t('genre_name')).classes('flex-1 px-1').props(f'outlined dense {dark_prop}')
+                        neues_genre_input = ui.input(label=t('genre_name')).classes('flex-1 px-1').props('outlined dense')
                         async def genre_speichern():
                             name = neues_genre_input.value.strip()
                             if not name:
@@ -696,7 +691,7 @@ def einstellungen_seite():
                             
                             with ui.row().classes('w-full items-center gap-3 no-wrap'):
                                 user_opts = {u_id: u_name for u_id, u_name in andere_user}
-                                user_auswahl = ui.select(options=user_opts, label=t('choose_user')).classes('flex-1 max-w-xs px-1').props(f'outlined dense {dark_prop}')
+                                user_auswahl = ui.select(options=user_opts, label=t('choose_user')).classes('flex-1 max-w-xs px-1').props('outlined dense')
                                 
                                 async def import_starten():
                                     if not user_auswahl.value:
@@ -723,7 +718,7 @@ def einstellungen_seite():
                                 with ui.element('div').classes(f'flex items-center rounded-full pl-3 pr-1 py-1 gap-2 shadow-sm {bg_pill}'):
                                     ui.label(g_name).classes('text-sm font-medium')
                                     async def genre_loeschen_klick(id_zu_loeschen=g_id, name_zu_loeschen=g_name):
-                                        with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4').style(style_modal):
+                                        with ui.dialog() as dialog, ui.card().classes('p-4 w-full max-w-sm flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
                                             ui.label(f'"{name_zu_loeschen}" {t("confirm_delete_genre_text")}').classes('text-sm mb-4')
                                             with ui.row().classes('w-full justify-end gap-2'):
                                                 ui.button(t('cancel'), on_click=dialog.close).classes('text-slate-500').props('flat')
@@ -754,9 +749,9 @@ def einstellungen_seite():
                     status_container = ui.element('div').classes('w-full flex flex-col gap-1')
                     
                     upload_field = ui.upload(auto_upload=True).props(
-                        f'accept=.csv,.txt label="{t("import_select_file")}" hide-upload-btn label-slot outlined dense {dark_prop}'
+                        f'accept=.csv,.txt label="{t("import_select_file")}" hide-upload-btn label-slot outlined dense'
                     ).classes('w-full h-[40px]')
-                    upload_field.on_upload(lambda e: handle_upload(e, status_container, upload_field, is_dark))
+                    upload_field.on_upload(lambda e: handle_upload(e, status_container, upload_field))
 
                 # DATEI-EXPORT
                 with ui.card().classes(f'w-full p-6 border shadow-sm min-h-[250px] flex flex-col justify-between {bg_card}'):
@@ -803,7 +798,7 @@ def einstellungen_seite():
                         ui.button(t('settings_backup_download'), icon='download', on_click=lambda: backup_erstellen()).classes('flex-1 bg-slate-700 hover:bg-slate-600 text-white rounded shadow-sm text-sm py-0')
                         
                         ui.upload(auto_upload=True, max_files=1).props(
-                            f'accept=.zip label="{t("settings_backup_restore")}" hide-upload-btn label-slot outlined dense {dark_prop}'
+                            f'accept=.zip label="{t("settings_backup_restore")}" hide-upload-btn label-slot outlined dense'
                         ).classes('flex-1 h-[40px]').on_upload(lambda e: backup_einspielen(e))
 
                 # GEFAHRENZONE
@@ -812,7 +807,7 @@ def einstellungen_seite():
                         ui.label(t('settings_reset_title')).classes('text-md font-bold text-red-700 dark:text-red-400 mb-1')
                         ui.label(t('settings_reset_desc')).classes('text-xs text-red-900/80 dark:text-red-300/80 mb-4')
                     
-                    with ui.dialog() as reset_dialog, ui.card().classes('p-6 w-full max-w-md flex flex-col gap-4').style(style_modal):
+                    with ui.dialog() as reset_dialog, ui.card().classes('p-6 w-full max-w-md flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
                         ui.label(t('settings_reset_confirm_title')).classes('text-lg font-bold text-red-600 dark:text-red-400')
                         ui.label(t('settings_reset_confirm_desc')).classes(f'text-sm {text_sub}')
                         with ui.row().classes('w-full justify-end gap-3 mt-2'):
@@ -849,7 +844,7 @@ def einstellungen_seite():
             ui.separator().classes('w-16 mb-2 opacity-50 dark:opacity-30')
             with ui.row().classes('items-center gap-1.5'):
                 ui.icon('code', size='xs')
-                ui.label('Booktracker v0.8.2')
+                ui.label('Booktracker v0.8.5')
             with ui.row().classes('items-center gap-1.5'):
                 ui.icon('copyright', size='xs')
                 ui.label('Developed by Shad-Rasi')

@@ -660,7 +660,8 @@ def lade_buecher_von_autor(user_id, autoren_name):
         # Ein LEFT JOIN sorgt dafür, dass das Buch IMMER geladen wird, 
         # auch wenn in user_books noch kein Eintrag für diesen User existiert.
         cursor.execute("""
-            SELECT b.id, b.title, b.author, b.isbn_13, b.pages, ub.status, ub.rating, b.published_date, b.ownership
+            SELECT b.id, b.title, b.author, b.isbn_13, b.pages, ub.status, ub.rating, b.published_date, b.ownership,
+                   b.is_series, b.series_name, b.series_number
             FROM books b
             LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
             WHERE TRIM(b.author) = TRIM(?)
