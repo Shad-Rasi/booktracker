@@ -6,6 +6,7 @@ Buchdaten; Lesestatus, Bewertungen und Standorte der Bewohner bleiben privat.
 from nicegui import ui
 
 import database
+import features
 import kacheln
 import layout
 from layout import basis_layout
@@ -43,8 +44,21 @@ def buch_info_dialog(buch):
         if buch['description']:
             ui.label(buch['description']).classes(
                 'text-sm whitespace-pre-line max-h-60 overflow-y-auto text-slate-600 dark:text-slate-300')
-        with ui.row().classes('w-full justify-end'):
+        with ui.row().classes('w-full justify-end gap-2'):
             ui.button(t('close'), on_click=dialog.close).props('flat').classes('text-slate-500')
+            # Ausleihen vormerken – nur wenn die Wunschliste eingeschaltet ist
+            user_id = layout.aktiver_user_id()
+            if features.ist_aktiv('wishlist', user_id):
+                def vormerken():
+                    ergebnis, _ = database.wunsch_aus_buecherei(user_id, buch['id'])
+                    if ergebnis == 'ok':
+                        ui.notify(t('wishlist_borrow_added'), type='positive')
+                    elif ergebnis == 'schon_da':
+                        ui.notify(t('wishlist_borrow_exists'), type='info')
+                    else:
+                        ui.notify(t('library_not_shared'), type='warning')
+                    dialog.close()
+                ui.button(t('wishlist_borrow'), icon='favorite_border', on_click=vormerken).classes('bg-pink-600 text-white')
     dialog.open()
 
 

@@ -422,12 +422,30 @@ def _migration_5_freigabe(cursor):
     cursor.execute("ALTER TABLE households ADD COLUMN shared INTEGER NOT NULL DEFAULT 0")
 
 
+def _migration_6_wunschliste(cursor):
+    """Wunschliste pro Nutzer – eigene Tabelle, damit Wünsche nie in Regal oder Statistik landen.
+    source_book_id: Wunsch aus einer freigegebenen fremden Bücherei ("ausleihen")."""
+    cursor.execute("""
+        CREATE TABLE wishlist (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            author TEXT,
+            isbn_13 TEXT,
+            note TEXT,
+            source_book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+
 MIGRATIONEN = [
     (1, _migration_1_altbestand),
     (2, _migration_2_durchgaenge),
     (3, _migration_3_funktionen),
     (4, _migration_4_haushalte),
     (5, _migration_5_freigabe),
+    (6, _migration_6_wunschliste),
 ]
 
 
@@ -1393,6 +1411,122 @@ def lade_fremde_buecherei(user_id, household_id):
             ORDER BY LOWER(title)
         """, (household_id,)).fetchall()
         return haushalt['name'], [dict(b) for b in buecher]
+
+
+# =========================================================================
+# WUNSCHLISTE
+# =========================================================================
+
+def _wunsch_cover_pfad(wunsch_id):
+    return os.path.join(COVER_DIR, f"wunsch_{int(wunsch_id)}.jpg")
+
+
+def lade_sichtbare_wuensche(user_id):
+    """Wünsche, die der Nutzer sehen darf: aus dem eigenen Haushalt und aus freigegebenen
+    Haushalten, neueste zuerst. Zusätzlich je Wunsch:
+    - owner_id/owner_name/owner_household(_id), eigener_haushalt (1/0)
+    - bei_haushalt(_id): Wunsch stammt aus einer fremden Bücherei ("ausleihen")
+    - im_regal_id: gleiches Buch (ISBN) steht schon im Haushalt des Nutzers"""
+    with get_connection() as conn:
+        return [dict(r) for r in conn.execute(f"""
+            SELECT w.id, w.title, w.author, w.isbn_13, w.note, w.source_book_id, w.created_at,
+                   u.id AS owner_id, u.name AS owner_name,
+                   oh.id AS owner_household_id, oh.name AS owner_household,
+                   (oh.id = {_HAUSHALT_VON}) AS eigener_haushalt,
+                   h.name AS bei_haushalt, h.id AS bei_haushalt_id,
+                   (SELECT r.id FROM books r
+                     WHERE w.isbn_13 IS NOT NULL AND r.isbn_13 = w.isbn_13
+                       AND r.household_id = {_HAUSHALT_VON}
+                       AND COALESCE(r.ownership, 'OWNED') != 'GIVEN_AWAY'
+                     LIMIT 1) AS im_regal_id
+            FROM wishlist w
+            JOIN users u ON u.id = w.user_id
+            JOIN households oh ON oh.id = u.household_id
+            LEFT JOIN books b ON b.id = w.source_book_id
+            LEFT JOIN households h ON h.id = b.household_id
+            WHERE oh.id = {_HAUSHALT_VON} OR oh.shared = 1
+            ORDER BY w.created_at DESC, w.id DESC
+        """, (user_id, user_id, user_id)).fetchall()]
+
+
+def lade_wunsch(user_id, wunsch_id):
+    """Ein Wunsch aus dem eigenen Haushalt (auch von anderen Personen dort) – für "Gekauft – ins Regal"."""
+    with get_connection() as conn:
+        row = conn.execute(f"""
+            SELECT w.id, w.title, w.author, w.isbn_13, w.note, w.source_book_id, w.user_id
+            FROM wishlist w JOIN users u ON u.id = w.user_id
+            WHERE w.id = ? AND u.household_id = {_HAUSHALT_VON}
+        """, (wunsch_id, user_id)).fetchone()
+        return dict(row) if row else None
+
+
+def erfuelle_wunsch(user_id, wunsch_id):
+    """Wunsch ist erfüllt (Buch steht jetzt im Regal): darf jede Person im selben Haushalt."""
+    wunsch = lade_wunsch(user_id, wunsch_id)
+    return bool(wunsch) and loesche_wunsch(wunsch['user_id'], wunsch_id)
+
+
+def speichere_wunsch(user_id, title, author='', isbn='', note='', source_book_id=None, cover_bytes=None):
+    """Neuer Wunsch -> ID (None ohne Titel). Cover-Bytes (aus der ISBN-Suche) werden lokal abgelegt."""
+    title = (title or '').strip()
+    if not title:
+        return None
+    with get_connection() as conn:
+        cursor = conn.execute("""
+            INSERT INTO wishlist (user_id, title, author, isbn_13, note, source_book_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (user_id, title, (author or '').strip(), _isbn_oder_none(isbn), (note or '').strip(),
+              source_book_id, datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+        conn.commit()
+        wunsch_id = cursor.lastrowid
+    if cover_bytes:
+        os.makedirs(COVER_DIR, exist_ok=True)
+        with open(_wunsch_cover_pfad(wunsch_id), 'wb') as f:
+            f.write(cover_bytes)
+    return wunsch_id
+
+
+def wunsch_aus_buecherei(user_id, book_id):
+    """Buch aus einer freigegebenen fremden Bücherei auf die Wunschliste ("ausleihen").
+    -> ('ok', id) | ('schon_da', id) | ('nicht_erlaubt', None)"""
+    with get_connection() as conn:
+        buch = conn.execute(f"""
+            SELECT b.id, b.title, b.author, b.isbn_13
+            FROM books b JOIN households h ON h.id = b.household_id
+            WHERE b.id = ? AND h.shared = 1 AND h.id != {_HAUSHALT_VON}
+              AND COALESCE(b.ownership, 'OWNED') != 'GIVEN_AWAY'
+        """, (book_id, user_id)).fetchone()
+        if buch is None:
+            return 'nicht_erlaubt', None
+        vorhanden = conn.execute("SELECT id FROM wishlist WHERE user_id = ? AND source_book_id = ?",
+                                 (user_id, book_id)).fetchone()
+        if vorhanden:
+            return 'schon_da', vorhanden['id']
+    return 'ok', speichere_wunsch(user_id, buch['title'], buch['author'], buch['isbn_13'], source_book_id=buch['id'])
+
+
+def wunsch_cover_url(wunsch):
+    """Cover eines Wunsches: aus der fremden Bücherei, sonst das bei der ISBN-Suche geladene; sonst None."""
+    if wunsch.get('source_book_id'):
+        url = hole_cover_url(wunsch['source_book_id'])
+        return None if url == "/covers/placeholder.jpg" else url
+    try:
+        mtime = os.stat(_wunsch_cover_pfad(wunsch['id'])).st_mtime_ns
+    except OSError:
+        return None
+    return f"/covers/wunsch_{int(wunsch['id'])}.jpg?v={mtime}"
+
+
+def loesche_wunsch(user_id, wunsch_id):
+    with get_connection() as conn:
+        geloescht = conn.execute("DELETE FROM wishlist WHERE id = ? AND user_id = ?", (wunsch_id, user_id)).rowcount
+        conn.commit()
+    if geloescht:
+        try:
+            os.remove(_wunsch_cover_pfad(wunsch_id))
+        except OSError:
+            pass
+    return geloescht == 1
 
 
 def loesche_haushalt(household_id):

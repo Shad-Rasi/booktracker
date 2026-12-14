@@ -282,6 +282,7 @@ def basis_layout(titel_key: str = None):
         ('local_offer', 'genres', '/genres'),
         ('trending_up', 'stats', '/statistics'),
         ('calendar_month', 'calendar', '/calendar'),
+        ('favorite_border', 'wishlist', '/wishlist'),
         ('settings', 'settings', '/settings')
     ]
     # Abgeschaltete Funktionen verschwinden aus dem Menü (Einstellungen → Funktionen)
