@@ -179,38 +179,6 @@ async def hole_buch_details_kaskadierend(isbn_wert, provider_reihenfolge=None):
     return None
 
 # ==========================================
-# COMPATIBILITY WRAPPERS
-# ==========================================
-async def isbn_suche_async(isbn_wert):
-    """Abwärtskompatibler Wrapper für alte Code-Stellen im Massen-Import."""
-    # Ruft standardmäßig die Google Books API direkt auf, verhält sich exakt wie vorher
-    return await abruf_google_books(isbn_wert)
-
-def isbn_suche_sync(isbn_wert):
-    """Synchroner Abruf für das manuelle Formular (Direktanzeige im UI)."""
-    isbn_clean = isbn_wert.strip().replace("-", "")
-    url = f"https://www.googleapis.com/books/v1/volumes?q=isbn:{isbn_clean}"
-    if GOOGLE_API_KEY:
-        url += f"&key={GOOGLE_API_KEY}"
-        
-    try:
-        with httpx.Client() as client:
-            response = client.get(url, timeout=5.0)
-            res_data = response.json()
-            if "items" not in res_data:
-                url_fallback = f"https://www.googleapis.com/books/v1/volumes?q={isbn_clean}"
-                if GOOGLE_API_KEY: url_fallback += f"&key={GOOGLE_API_KEY}"
-                response = client.get(url_fallback, timeout=5.0)
-                res_data = response.json()
-                
-            if "items" in res_data:
-                return daten_bereinigen(res_data["items"][0]["volumeInfo"], isbn_clean)
-    except Exception as e:
-        print(f"Sync API-Fehler für ISBN {isbn_clean}: {str(e)}")
-        ui_log_lang('log_data_google_API_error', error=e)
-    return None
-
-# ==========================================
 # BACKUP & EXTENSIONS (COVERS & AUTHORS)
 # ==========================================
 async def google_bildsuche_async(titel, autor, isbn=""):

@@ -18,12 +18,11 @@ def buch_hinzufuegen():
 
 @ui.page('/edit/{book_id}')
 def buch_bearbeiten(book_id: int):
-    all_books = database.lade_buecher_aus_db(layout.aktiver_user_id)
-    aktuelles_buch = next((b for b in all_books if b['id'] == book_id), None)
+    aktuelles_buch = database.lade_buch(layout.aktiver_user_id(), book_id)
     
     if not aktuelles_buch:
         with basis_layout('edit_book'):
-            ui.label('Buch wird geladen...').classes('italic text-slate-400')
+            ui.label(t('book_loading')).classes('italic text-slate-400')
             ui.navigate.to('/') 
         return
         
@@ -34,11 +33,11 @@ def formular_rendern(edit_id=None, daten=None):
     ist_edit = edit_id is not None
     regale = database.lade_alle_regale()
     
-    globale_genres = database.lade_alle_genres(layout.aktiver_user_id)
+    globale_genres = database.lade_alle_genres(layout.aktiver_user_id())
     genre_liste_auswahl = [g[1] for g in globale_genres]
-    bereits_zugeordnete_genres = database.lade_genres_eines_buches(edit_id, layout.aktiver_user_id) if ist_edit else []
+    bereits_zugeordnete_genres = database.lade_genres_eines_buches(edit_id, layout.aktiver_user_id()) if ist_edit else []
     
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     dark_prop = 'dark' if is_dark else ''
@@ -158,7 +157,7 @@ def formular_rendern(edit_id=None, daten=None):
         }
         
         try:
-            ziel_id = database.speichere_buch_in_db(edit_id, layout.aktiver_user_id, book_data, user_data)
+            ziel_id = database.speichere_buch_in_db(edit_id, layout.aktiver_user_id(), book_data, user_data)
         except database.BuchExistiertBereits as ex:
             vorhandenes = database.hole_buch_durch_isbn(book_data['isbn'])
             duplikat_dialog_zeigen(ex.book_id, vorhandenes['title'] if vorhandenes else title)
@@ -166,7 +165,7 @@ def formular_rendern(edit_id=None, daten=None):
 
         aktive_book_id = edit_id if ist_edit else ziel_id
         ausgewaehlte_genres = [name for name, cb in genre_checkboxes.items() if cb.value]
-        database.aktualisiere_buch_genres(aktive_book_id, ausgewaehlte_genres, layout.aktiver_user_id)
+        database.aktualisiere_buch_genres(aktive_book_id, ausgewaehlte_genres, layout.aktiver_user_id())
 
         # Cover aus der ISBN-Suche herunterladen (nur bei neuen Büchern, blockiert den Server nicht)
         if not ist_edit and gefundenes_cover['url']:
@@ -256,7 +255,7 @@ def formular_rendern(edit_id=None, daten=None):
                 with ui.row().classes(f'w-full items-center gap-3 mt-1 p-3 rounded-lg border flex-wrap {bg_sub_section}'):
                     series_checkbox = ui.checkbox(t('series'), value=db_is_series).classes(f'w-full sm:w-auto {text_switch}')
                     
-                    existierende_reihen = sorted(list({b['series_name'].strip() for b in database.lade_buecher_aus_db(layout.aktiver_user_id) if b['is_series'] and b['series_name'] and b['series_name'].strip()}))
+                    existierende_reihen = sorted(list({b['series_name'].strip() for b in database.lade_buecher_aus_db(layout.aktiver_user_id()) if b['is_series'] and b['series_name'] and b['series_name'].strip()}))
                     reihenname_input = ui.select(
                         options=existierende_reihen, 
                         value=db_s_name.strip() if db_s_name else None, 
@@ -323,7 +322,7 @@ def formular_rendern(edit_id=None, daten=None):
         ui.notify(t('import_preparing'), type='info')
         
         # 1. Bevorzugte Prioritätenliste des Nutzers aus der DB laden
-        user_settings = database.lade_user_settings(layout.aktiver_user_id)
+        user_settings = database.lade_user_settings(layout.aktiver_user_id())
         provider_reihenfolge = user_settings.get('api_priority', 'isbn_de,google_books').split(',')
         
         # 2. Den kaskadierenden Master-Router triggern
@@ -331,8 +330,8 @@ def formular_rendern(edit_id=None, daten=None):
         
         if vereinte_daten and (vereinte_daten.get('title') or vereinte_daten.get('series_name')):
             # Felder im UI befüllen
-            titel_input.value = vereinte_daten.get('title') or "Unbekannter Titel (Bitte ergänzen)"
-            autor_input.value = vereinte_daten.get('author') or "Unbekannter Autor"
+            titel_input.value = vereinte_daten.get('title') or t('unknown_title')
+            autor_input.value = vereinte_daten.get('author') or t('unknown_author')
             subtitle_input.value = vereinte_daten.get('subtitle', '')
             publisher_input.value = vereinte_daten.get('publisher', '')
             desc_input.value = vereinte_daten.get('description', '')

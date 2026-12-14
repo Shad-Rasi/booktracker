@@ -33,7 +33,7 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
         'modus': modus if modus in ('COVER', 'TIMELINE') else 'COVER',
     }
 
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
 
     bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark else 'bg-slate-50 border-slate-200 text-slate-700'
@@ -104,7 +104,7 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
             btn_cover.classes('text-slate-500 dark:text-slate-400 px-3 py-1', remove='bg-slate-700 text-white rounded')
 
         jahr, monat = kalender_status['jahr'], kalender_status['monat']
-        raw_logs = database.hole_kalender_daten_fuer_user(layout.aktiver_user_id)
+        raw_logs = database.hole_kalender_daten_fuer_user(layout.aktiver_user_id())
 
         # Blätter-Leiste
         with ui.row().classes('w-full justify-between items-center mb-4 bg-slate-100 dark:bg-slate-800/50 p-2 rounded-lg border border-slate-200/50 dark:border-slate-700/50'):
@@ -165,7 +165,7 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
         # --- TIMELINE-ANSICHT ---
         elif mod == 'TIMELINE':
             # Ein Balken pro Durchgang (ein zweimal gelesenes Buch erscheint zweimal)
-            alle_durchgaenge = database.lade_durchgaenge_fuer_user(layout.aktiver_user_id)
+            alle_durchgaenge = database.lade_durchgaenge_fuer_user(layout.aktiver_user_id())
             zeitraeume_dieses_jahr = []
 
             start_des_jahres = datetime(jahr, 1, 1)

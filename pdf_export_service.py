@@ -40,7 +40,7 @@ def generiere_html_template(jahr, p_stats, highlights):
         if cover_base64:
             img_html = f'<img src="{cover_base64}" style="width:100px;height:145px;object-fit:cover;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.1);display:block;margin:0 auto 8px;" />'
         else:
-            img_html = '<div style="width:100px;height:145px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:4px;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;color:#94a3b8;font-size:10px;font-style:italic;">Kein Cover</div>'
+            img_html = f'<div style="width:100px;height:145px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:4px;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;color:#94a3b8;font-size:10px;font-style:italic;">{t("pdf_no_cover")}</div>'
 
         grid_items_html += f'''
         <div style="text-align:center;background:white;border:1px solid #f1f5f9;border-radius:12px;padding:12px;box-shadow:0 1px 2px rgba(0,0,0,.05);break-inside:avoid;">
@@ -88,7 +88,7 @@ def generiere_html_template(jahr, p_stats, highlights):
       <h1 style="font-size:28px;font-weight:800;color:#0f172a;letter-spacing:-0.02em;">{t('stats_title')}</h1>
       <p style="font-size:12px;color:#94a3b8;margin-top:4px;">{t('stats_sec_personal')} &nbsp;|&nbsp; {jahr}</p>
     </div>
-    <div style="font-size:10px;color:#94a3b8;font-weight:600;text-align:right;">Stand: {aktuelles_datum}</div>
+    <div style="font-size:10px;color:#94a3b8;font-weight:600;text-align:right;">{t('pdf_as_of')} {aktuelles_datum}</div>
   </div>
 
   <!-- Stat-Cards -->
@@ -105,7 +105,7 @@ def generiere_html_template(jahr, p_stats, highlights):
 
   <!-- Bücherliste -->
   <div style="margin-bottom:24px;">
-    <div style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:16px;">Gelesene Bücher in diesem Zeitraum</div>
+    <div style="font-size:10px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em;margin-bottom:16px;">{t('pdf_read_books_period')}</div>
     {books_section}
   </div>
 

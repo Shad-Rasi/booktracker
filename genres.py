@@ -13,7 +13,7 @@ def genres_uebersicht():
     # Suchtext gehört nur zu DIESEM Seitenaufruf (früher global und damit zwischen allen Browsern geteilt)
     such_zustand = {'text': ''}
 
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     bg_card = 'bg-slate-800 border-slate-700 hover:border-slate-500' if is_dark else 'bg-white border-slate-200 hover:border-slate-400'
@@ -27,7 +27,7 @@ def genres_uebersicht():
         ui.label(t('genre_subtitle') if 'genre_subtitle' in translations.TRANSLATIONS[translations.hole_sprache()] else "Stöbere in den verschiedenen Kategorien deiner Bibliothek.").classes(f'text-sm {text_sub} mb-6')
 
         # Alle globalen Genres vorab aus der DB laden
-        alle_genres = database.lade_alle_genres(layout.aktiver_user_id)
+        alle_genres = database.lade_alle_genres(layout.aktiver_user_id())
         
         if not alle_genres:
             with ui.card().classes('w-full p-8 text-center border bg-slate-50 dark:bg-slate-900/40'):
@@ -41,7 +41,7 @@ def genres_uebersicht():
         genre_buch_counts = {}
 
         for g_id, g_name in alle_genres:
-            buecher_in_genre = hole_buecher_nach_genre(layout.aktiver_user_id, g_name)
+            buecher_in_genre = hole_buecher_nach_genre(layout.aktiver_user_id(), g_name)
             genre_buch_counts[g_name] = len(buecher_in_genre)
             
             cover_url = "/covers/placeholder.jpg"
@@ -108,7 +108,7 @@ def genres_uebersicht():
 @ui.page('/genres/{genre_name}')
 def genre_detailseite(genre_name: str):
     """Detailseite, die alle Bücher eines spezifischen Genres anzeigt."""
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     bg_buch_karte = 'bg-slate-800 border-slate-700' if is_dark else 'bg-white border-slate-100'
@@ -120,7 +120,7 @@ def genre_detailseite(genre_name: str):
         ui.button(t('back'), icon='arrow_back', on_click=lambda: ui.navigate.to('/genres')) \
             .props('flat dense').classes('text-slate-500 dark:text-slate-400 mb-4')
             
-        genre_buecher = hole_buecher_nach_genre(layout.aktiver_user_id, genre_name)
+        genre_buecher = hole_buecher_nach_genre(layout.aktiver_user_id(), genre_name)
         genre_buecher.sort(key=lambda x: (x['title'] or "").lower())
 
         with ui.row().classes('items-center gap-2 mb-6'):

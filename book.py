@@ -12,8 +12,7 @@ from logger import ui_log_lang
 def detailseite(b_id: int):
     import layout
    
-    buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
-    buch = next((b for b in buecher if b['id'] == b_id), None)
+    buch = database.lade_buch(layout.aktiver_user_id(), b_id)
     
     if not buch:
         with basis_layout('not_found'):
@@ -43,11 +42,11 @@ def detailseite(b_id: int):
     
     author_id = None
     if author:
-        author_id = database.hole_autoren_id_durch_name(layout.aktiver_user_id, author)
+        author_id = database.hole_autoren_id_durch_name(layout.aktiver_user_id(), author)
 
-    buch_genres = database.lade_genres_eines_buches(b_id, layout.aktiver_user_id)
+    buch_genres = database.lade_genres_eines_buches(b_id, layout.aktiver_user_id())
 
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     dark_prop = 'dark popup-content-class="dark"' if is_dark else ''
     dialog_prop = 'dark' if is_dark else ''
@@ -62,11 +61,11 @@ def detailseite(b_id: int):
         der angezeigte Status ist immer der, der sich aus den Durchgängen ergibt.
         """
         if neuer_rating_wert is not None:
-            database.setze_bewertung(layout.aktiver_user_id, book_id, neuer_rating_wert)
+            database.setze_bewertung(layout.aktiver_user_id(), book_id, neuer_rating_wert)
             seiten_status['rating'] = neuer_rating_wert
 
         if neuer_status is not None:
-            tatsaechlich = database.setze_lesestatus(layout.aktiver_user_id, book_id, neuer_status)
+            tatsaechlich = database.setze_lesestatus(layout.aktiver_user_id(), book_id, neuer_status)
             seiten_status['aktueller_status'] = tatsaechlich
             if tatsaechlich != neuer_status:
                 ui.notify(t('book_status_kept_by_cycles'), type='info', multi_line=True)
@@ -165,7 +164,7 @@ def detailseite(b_id: int):
                                 async def metadaten_blitz_update():
                                     ui.notify(t('book_notify_scrape_metadata'), type='info')
                                     # 1. User-ID direkt aus dem Layout-Modul ziehen (Absolut sicher!)
-                                    aktive_id = layout.aktiver_user_id
+                                    aktive_id = layout.aktiver_user_id()
                                     # 2. Wunsch-Reihenfolge aus der DB laden
                                     user_settings = database.lade_user_settings(aktive_id)
                                     provider_reihenfolge = user_settings.get('api_priority', 'isbn_de,google_books').split(',')
@@ -190,7 +189,7 @@ def detailseite(b_id: int):
                                 .tooltip(t('edit_book'))
                             
                             def aktion_loeschen():
-                                user_ui_delete = database.lade_user_settings(layout.aktiver_user_id)
+                                user_ui_delete = database.lade_user_settings(layout.aktiver_user_id())
                                 is_dark_delete = user_ui_delete['dark_mode']
                                 style_popup = 'background-color: #1e293b; color: #f8fafc;' if is_dark_delete else ''
                                 with ui.dialog() as confirm_delete_dial, ui.card().classes('p-5 flex flex-col gap-4 w-full max-w-sm').style(style_popup):
@@ -245,7 +244,7 @@ def detailseite(b_id: int):
 
                     @ui.refreshable
                     def infokarte_links_refresh():
-                        user_ui_links = database.lade_user_settings(layout.aktiver_user_id)
+                        user_ui_links = database.lade_user_settings(layout.aktiver_user_id())
                         is_dark_links = user_ui_links['dark_mode']
                         bg_infokarte = 'bg-slate-800 border-slate-700 text-slate-200' if is_dark_links else 'bg-slate-50 border-slate-200 text-slate-700'
                         bg_zeit_box = 'bg-slate-900 border-slate-700 text-slate-300' if is_dark_links else 'bg-white border-slate-100 text-slate-500'
@@ -266,7 +265,7 @@ def detailseite(b_id: int):
                             ui.label(f"{t('quantity')}: {quantity}")
                             if location_name: ui.label(f"{t('location')}: {location_name}")
                             
-                            real_start, real_end, cyc_status = database.hole_aktuelle_lesezeiten(layout.aktiver_user_id, book_id)
+                            real_start, real_end, cyc_status = database.hole_aktuelle_lesezeiten(layout.aktiver_user_id(), book_id)
                             if real_start or real_end:
                                 ui.separator().classes('my-1 dark:bg-slate-700')
                                 with ui.element('div').classes(f'flex flex-col gap-1 text-xs p-2 rounded border shadow-inner {bg_zeit_box}'):
@@ -325,7 +324,7 @@ def detailseite(b_id: int):
                     @ui.refreshable
                     def tracking_zone_refresh():
                         current_status = seiten_status['aktueller_status']
-                        user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id)
+                        user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
                         is_dark_fresh = user_ui_fresh['dark_mode']
                         dark_prop_fresh = 'dark popup-content-class="dark"' if is_dark_fresh else ''
                         bg_card_fresh = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark_fresh else 'bg-slate-50 border-slate-200 text-slate-700'
@@ -336,7 +335,7 @@ def detailseite(b_id: int):
                         
                         if current_status == 'READING':
                             # Nur lesen – das Anzeigen der Seite legt keinen Durchgang mehr an
-                            c_id = database.hole_aktiven_zyklus(layout.aktiver_user_id, book_id)
+                            c_id = database.hole_aktiven_zyklus(layout.aktiver_user_id(), book_id)
                             letzte_seite = database.hole_letzte_seite_aus_logs(c_id) if c_id else 0
                             logs = database.lade_logs_fuer_zyklus(c_id) if c_id else []
                             prozent = min(1.0, letzte_seite / gesamt_seiten)
@@ -351,12 +350,12 @@ def detailseite(b_id: int):
                                     async def speichern_klick():
                                         if seiten_input.value is None: return
                                         neuer_stand = int(seiten_input.value)
-                                        erfolg, meldung = database.trage_lese_log_ein(layout.aktiver_user_id, book_id, neuer_stand)
+                                        erfolg, meldung = database.trage_lese_log_ein(layout.aktiver_user_id(), book_id, neuer_stand)
                                         if erfolg:
                                             ui.notify(f"{t('book_notify_log_saved')} +{meldung} {t('pages_short')}.", type='positive')
                                             ui_log_lang('log_progress_saved', pages=meldung, title=title)
                                             if neuer_stand >= gesamt_seiten:
-                                                database.schliesse_aktiven_zyklus_ab(layout.aktiver_user_id, book_id)
+                                                database.schliesse_aktiven_zyklus_ab(layout.aktiver_user_id(), book_id)
                                                 inline_speichern(neuer_status='READ')
                                             else:
                                                 tracking_zone_refresh.refresh()
@@ -389,7 +388,7 @@ def detailseite(b_id: int):
                                 ui.label(t('book_already_read_title')).classes(f'text-sm font-bold {text_label}')
                                 ui.label(t('book_already_read_subtitle')).classes(f'text-xs max-w-sm {text_sub_fresh}')
                                 async def reread_starten():
-                                    database.initialisiere_reread_status(layout.aktiver_user_id, book_id)
+                                    database.initialisiere_reread_status(layout.aktiver_user_id(), book_id)
                                     ui.notify(t('book_notify_reread_started'), type='info')
                                     ui.navigate.to(f'/book/{book_id}')
                                 ui.button(t('book_btn_reread'), icon='replay', on_click=reread_starten).classes('bg-emerald-600 text-white mt-1 px-4 text-xs font-semibold py-1.5 rounded shadow')
@@ -404,7 +403,7 @@ def detailseite(b_id: int):
                             with ui.element('div').classes(f'p-3 rounded border border-dashed text-center text-xs italic mb-4 {bg_card_fresh}'):
                                 ui.label(t('book_hint_set_reading'))
 
-                        beendete_zyklen = database.lade_beendete_zyklen(layout.aktiver_user_id, book_id)
+                        beendete_zyklen = database.lade_beendete_zyklen(layout.aktiver_user_id(), book_id)
                         if beendete_zyklen:
                             with ui.card().classes(f'w-full p-4 border shadow-sm {bg_card_fresh}'):
                                 with ui.row().classes('items-center gap-2 mb-1'):
@@ -435,7 +434,7 @@ def detailseite(b_id: int):
                                                                     ui.notify(t('book_notify_cycle_removed'), type='info')
                                                                     ui_log_lang('log_book_cycle_removed', title=title, cycle=target_id)
                                                                     # Der Buchstatus folgt dem nun neuesten Durchgang
-                                                                    seiten_status['aktueller_status'] = database.hole_aktuelle_lesezeiten(layout.aktiver_user_id, book_id)[2] or 'UNREAD'
+                                                                    seiten_status['aktueller_status'] = database.hole_aktuelle_lesezeiten(layout.aktiver_user_id(), book_id)[2] or 'UNREAD'
                                                                     refresh_registry['seite_neu_laden']()
                                                             ui.button(t('delete'), on_click=definitiv_loeschen).classes('bg-red-500 text-white')
                                                     confirm_dial.open()
@@ -446,11 +445,11 @@ def detailseite(b_id: int):
 
                     @ui.refreshable
                     def globales_logbuch_refresh():
-                        user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id)
+                        user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
                         is_dark_fresh = user_ui_fresh['dark_mode']
                         bg_log_row = 'bg-slate-900 border-slate-700 text-slate-200' if is_dark_fresh else 'bg-white border-slate-100 text-slate-700'
                         text_sub_fresh = 'text-slate-400' if is_dark_fresh else 'text-slate-500'
-                        alle_logs = database.lade_globales_logbuch_fuer_buch(book_id, layout.aktiver_user_id)
+                        alle_logs = database.lade_globales_logbuch_fuer_buch(book_id, layout.aktiver_user_id())
 
                         with ui.expansion(t('book_view_logbook'), icon='auto_stories').classes('w-full border rounded-lg bg-slate-100/30 dark:bg-slate-900/10 dark:border-slate-700/50 mt-4'):
                             if not alle_logs:

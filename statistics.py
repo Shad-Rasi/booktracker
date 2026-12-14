@@ -139,7 +139,7 @@ def berechne_zeitliche_statistiken(durchgaenge, ziel_jahr):
 
 @ui.page('/statistics')
 def statistik_seite():
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     axis_text_color = '#f8fafc' if is_dark else '#334155'
@@ -157,7 +157,7 @@ def statistik_seite():
             ui.label(t('stats_title')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100 mb-1')
             ui.label(t('stats_subtitle')).classes('text-sm text-slate-500 dark:text-slate-400 mb-6')
 
-            global_stats = berechne_grund_statistiken(layout.aktiver_user_id)
+            global_stats = berechne_grund_statistiken(layout.aktiver_user_id())
             
             if not global_stats:
                 with ui.card().classes(f'w-full p-6 text-center border {bg_card}'):
@@ -186,7 +186,7 @@ def statistik_seite():
                 ui.notify(t('generating_pdf'), type='info')
                 share_modal.close()
                 try:
-                    pdf_bytes, dateiname = await pdf_export_service.export_personal_pdf(layout.aktiver_user_id, jahr)
+                    pdf_bytes, dateiname = await pdf_export_service.export_personal_pdf(layout.aktiver_user_id(), jahr)
                     ui.download(pdf_bytes, filename=dateiname, media_type='application/pdf')
                 except Exception as e:
                     ui.notify(f"{t('share_report_error')}: {str(e)}", type='negative')
@@ -390,7 +390,7 @@ def statistik_seite():
                 with ui.card().classes(f'p-4 w-full h-64 sm:h-80 border shadow-sm {bg_card}'):
                     ui.label(t('stats_chart_genres')).classes('text-sm font-bold self-start text-slate-600 dark:text-slate-300 mb-1')
                     
-                    genre_daten = database.hole_genre_verteilung_stats(layout.aktiver_user_id)
+                    genre_daten = database.hole_genre_verteilung_stats(layout.aktiver_user_id())
                     
                     if not genre_daten:
                         with ui.column().classes('w-full h-full items-center justify-center'):
