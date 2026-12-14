@@ -221,6 +221,34 @@ async def test_fremde_buecherei_ansehen(user: User):
         database.loesche_user_aus_db(ben)
 
 
+async def test_wunschliste_anlegen_und_ins_regal_uebernehmen(user: User):
+    import database
+    import features
+    await user.open('/')
+    await user.should_not_see('Wunschliste')
+    features.setzen(1, 'wishlist', True)
+
+    await user.open('/wishlist')
+    await user.should_see('Deine Wunschliste ist noch leer.')
+    user.find('Buchtitel').type('Neues Wunschbuch')
+    user.find('Auf die Wunschliste').click()
+    await user.should_see('Neues Wunschbuch')
+    wunsch = database.lade_wuensche(1)[0]
+
+    # "Gekauft – ins Regal": Formular vorbelegt, nach dem Speichern ist der Wunsch erfüllt
+    await user.open(f"/add?wunsch={wunsch['id']}")
+    titel = [e for e in user.find(ui.input).elements if e.props.get('label') == 'Buchtitel']
+    assert titel and titel[0].value == 'Neues Wunschbuch'
+    user.find('Im Regal speichern').click()
+    import asyncio
+    for _ in range(50):  # Speichern läuft asynchron
+        if not database.lade_wuensche(1):
+            break
+        await asyncio.sleep(0.05)
+    assert database.lade_wuensche(1) == []
+    assert 'Neues Wunschbuch' in [b['title'] for b in database.lade_buecher_aus_db(1)]
+
+
 async def test_uebersichtsseiten_rendern(user: User):
     for seite in ('/statistics', '/genres', '/series', '/authors', '/settings', '/add'):
         await user.open(seite)

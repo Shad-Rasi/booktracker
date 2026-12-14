@@ -14,8 +14,12 @@ from logger import ui_log_lang
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
 
 @ui.page('/add')
-def buch_hinzufuegen():
-    formular_rendern()
+def buch_hinzufuegen(wunsch: str = ''):
+    # /add?wunsch=<id>: Wunsch von der Wunschliste übernehmen ("Gekauft – ins Regal")
+    vorlage = None
+    if wunsch.isdigit():
+        vorlage = database.lade_wunsch(layout.aktiver_user_id(), int(wunsch))
+    formular_rendern(vorlage=vorlage)
 
 @ui.page('/edit/{book_id}')
 def buch_bearbeiten(book_id: int):
@@ -30,7 +34,7 @@ def buch_bearbeiten(book_id: int):
     formular_rendern(edit_id=book_id, daten=aktuelles_buch)
 
 
-def formular_rendern(edit_id=None, daten=None):
+def formular_rendern(edit_id=None, daten=None, vorlage=None):
     ist_edit = edit_id is not None
     regale = database.lade_alle_regale(layout.aktiver_user_id())
     
@@ -168,6 +172,10 @@ def formular_rendern(edit_id=None, daten=None):
         # Cover aus der ISBN-Suche speichern (nur bei neuen Büchern; schon bei der Suche geladen)
         if not ist_edit and gefundenes_cover['daten']:
             await asyncio.to_thread(database.speichere_cover_bytes, aktive_book_id, gefundenes_cover['daten'])
+
+        # Aus der Wunschliste übernommen: Wunsch ist erfüllt
+        if vorlage and not ist_edit:
+            database.loesche_wunsch(layout.aktiver_user_id(), vorlage['id'])
 
         ui.notify(t('notify_saved'), type='positive')
         ui_log_lang('log_book_saved', title = title)
@@ -380,3 +388,11 @@ def formular_rendern(edit_id=None, daten=None):
 
     if not ist_edit:
         search_btn.on('click', isbn_suchen)
+
+    # Vorlage aus der Wunschliste: Felder vorbelegen, mit ISBN gleich online suchen
+    if vorlage and not ist_edit:
+        titel_input.value = vorlage['title']
+        autor_input.value = vorlage['author'] or ''
+        if vorlage['isbn_13']:
+            isbn_input.value = vorlage['isbn_13']
+            ui.timer(0.1, isbn_suchen, once=True)

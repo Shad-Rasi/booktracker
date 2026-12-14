@@ -26,6 +26,7 @@ FUNKTIONEN = [
     Funktion('calendar', 'calendar_month', True, '/calendar'),
     Funktion('quick_log', 'bookmark_add', True),
     Funktion('suggestion', 'casino', False),
+    Funktion('wishlist', 'favorite_border', False, '/wishlist'),
 ]
 _NACH_SCHLUESSEL = {f.schluessel: f for f in FUNKTIONEN}
 _NACH_ROUTE = {f.route: f.schluessel for f in FUNKTIONEN if f.route}
