@@ -1421,26 +1421,49 @@ def _wunsch_cover_pfad(wunsch_id):
     return os.path.join(COVER_DIR, f"wunsch_{int(wunsch_id)}.jpg")
 
 
-def lade_wuensche(user_id):
-    """Wünsche des Nutzers, neueste zuerst. Bei Wünschen aus einer fremden Bücherei
-    steht der Haushalt dabei (bei_haushalt, bei_haushalt_id)."""
+def lade_sichtbare_wuensche(user_id):
+    """Wünsche, die der Nutzer sehen darf: aus dem eigenen Haushalt und aus freigegebenen
+    Haushalten, neueste zuerst. Zusätzlich je Wunsch:
+    - owner_id/owner_name/owner_household(_id), eigener_haushalt (1/0)
+    - bei_haushalt(_id): Wunsch stammt aus einer fremden Bücherei ("ausleihen")
+    - im_regal_id: gleiches Buch (ISBN) steht schon im Haushalt des Nutzers"""
     with get_connection() as conn:
-        return [dict(r) for r in conn.execute("""
+        return [dict(r) for r in conn.execute(f"""
             SELECT w.id, w.title, w.author, w.isbn_13, w.note, w.source_book_id, w.created_at,
-                   h.name AS bei_haushalt, h.id AS bei_haushalt_id
+                   u.id AS owner_id, u.name AS owner_name,
+                   oh.id AS owner_household_id, oh.name AS owner_household,
+                   (oh.id = {_HAUSHALT_VON}) AS eigener_haushalt,
+                   h.name AS bei_haushalt, h.id AS bei_haushalt_id,
+                   (SELECT r.id FROM books r
+                     WHERE w.isbn_13 IS NOT NULL AND r.isbn_13 = w.isbn_13
+                       AND r.household_id = {_HAUSHALT_VON}
+                       AND COALESCE(r.ownership, 'OWNED') != 'GIVEN_AWAY'
+                     LIMIT 1) AS im_regal_id
             FROM wishlist w
+            JOIN users u ON u.id = w.user_id
+            JOIN households oh ON oh.id = u.household_id
             LEFT JOIN books b ON b.id = w.source_book_id
             LEFT JOIN households h ON h.id = b.household_id
-            WHERE w.user_id = ?
+            WHERE oh.id = {_HAUSHALT_VON} OR oh.shared = 1
             ORDER BY w.created_at DESC, w.id DESC
-        """, (user_id,)).fetchall()]
+        """, (user_id, user_id, user_id)).fetchall()]
 
 
 def lade_wunsch(user_id, wunsch_id):
+    """Ein Wunsch aus dem eigenen Haushalt (auch von anderen Personen dort) – für "Gekauft – ins Regal"."""
     with get_connection() as conn:
-        row = conn.execute("SELECT id, title, author, isbn_13, note, source_book_id FROM wishlist WHERE id = ? AND user_id = ?",
-                           (wunsch_id, user_id)).fetchone()
+        row = conn.execute(f"""
+            SELECT w.id, w.title, w.author, w.isbn_13, w.note, w.source_book_id, w.user_id
+            FROM wishlist w JOIN users u ON u.id = w.user_id
+            WHERE w.id = ? AND u.household_id = {_HAUSHALT_VON}
+        """, (wunsch_id, user_id)).fetchone()
         return dict(row) if row else None
+
+
+def erfuelle_wunsch(user_id, wunsch_id):
+    """Wunsch ist erfüllt (Buch steht jetzt im Regal): darf jede Person im selben Haushalt."""
+    wunsch = lade_wunsch(user_id, wunsch_id)
+    return bool(wunsch) and loesche_wunsch(wunsch['user_id'], wunsch_id)
 
 
 def speichere_wunsch(user_id, title, author='', isbn='', note='', source_book_id=None, cover_bytes=None):

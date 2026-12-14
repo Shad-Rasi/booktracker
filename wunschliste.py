@@ -1,8 +1,11 @@
 """Wunschliste: Bücher, die man haben oder ausleihen möchte.
 
 Eigene Tabelle (wishlist) – Wünsche tauchen nie im Regal oder in der Statistik auf.
-Wünsche gehören einer Person. Aus einer freigegebenen fremden Bücherei lässt sich ein
-Buch zum Ausleihen vormerken (siehe buecherei.py); der Wunsch zeigt dann, wo es steht.
+Wünsche gehören einer Person. Sichtbar sind die Wünsche des eigenen Haushalts und der
+freigegebenen Haushalte (wie die Bücherei). "Gekauft – ins Regal" darf jede Person im
+Haushalt des Wunsches, "Entfernen" nur, wem der Wunsch gehört.
+Aus einer freigegebenen fremden Bücherei lässt sich ein Buch zum Ausleihen vormerken
+(siehe buecherei.py); der Wunsch zeigt dann, wo es steht.
 """
 import asyncio
 import base64
@@ -21,9 +24,11 @@ _KARTE = ('w-full p-3 flex flex-row gap-3 items-start no-wrap bg-[#fff] dark:bg-
 
 
 @ui.page('/wishlist')
-def wunschliste_seite():
+def wunschliste_seite(von: str = 'ALL'):
     user_id = layout.aktiver_user_id()
     gefundenes_cover = {'daten': None}
+    # Filter "Wünsche von": ALL oder eine Nutzer-ID (steht in der URL, wie beim Regal)
+    zustand = {'von': von}
 
     with basis_layout('wishlist'):
         ui.label(t('wishlist')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100')
@@ -86,7 +91,26 @@ def wunschliste_seite():
         # ------------------------------------------------------------ Liste
         @ui.refreshable
         def liste():
-            wuensche = database.lade_wuensche(user_id)
+            alle = database.lade_sichtbare_wuensche(user_id)
+
+            # Auswahl: Alle, ich, dann jede weitere Person mit Wünschen (Haushalt dahinter, wenn fremd)
+            personen = {'ALL': t('wishlist_from_all'), str(user_id): t('wishlist_from_me')}
+            for w in alle:
+                if w['owner_id'] != user_id and str(w['owner_id']) not in personen:
+                    personen[str(w['owner_id'])] = w['owner_name'] if w['eigener_haushalt'] \
+                        else f"{w['owner_name']} ({w['owner_household']})"
+            if zustand['von'] not in personen:
+                zustand['von'] = 'ALL'
+
+            def filter_wechseln(e):
+                zustand['von'] = e.value
+                ui.navigate.history.replace('/wishlist' + ('' if e.value == 'ALL' else f'?von={e.value}'))
+                liste.refresh()
+
+            ui.select(options=personen, value=zustand['von'], label=t('wishlist_from'), on_change=filter_wechseln) \
+                .classes('w-full sm:w-72 mb-3').props('outlined dense options-dense')
+
+            wuensche = alle if zustand['von'] == 'ALL' else [w for w in alle if str(w['owner_id']) == zustand['von']]
             if not wuensche:
                 with ui.card().classes('w-full p-8 text-center bg-slate-50 dark:bg-slate-900 border border-dashed '
                                        'border-slate-200 dark:border-slate-700'):
@@ -108,6 +132,17 @@ def wunschliste_seite():
                 with ui.column().classes('flex-1 min-w-0 gap-0.5'):
                     ui.label(w['title']).classes('font-bold text-slate-800 dark:text-slate-100 leading-tight line-clamp-2')
                     ui.label(w['author'] or t('unknown_author')).classes('text-sm text-slate-500 dark:text-slate-300 line-clamp-1')
+                    eigener = w['owner_id'] == user_id
+                    if not eigener:
+                        wer = w['owner_name'] if w['eigener_haushalt'] else f"{w['owner_name']} ({w['owner_household']})"
+                        with ui.row().classes('items-center gap-1'):
+                            ui.icon('favorite', size='xs').classes('text-pink-500')
+                            ui.label(wer).classes('text-xs font-medium text-pink-600 dark:text-pink-400')
+                    if w['im_regal_id']:
+                        # Gleiches Buch steht bei uns: im eigenen Haushalt schon vorhanden, sonst verleihbar
+                        hinweis = t('wishlist_in_shelf') if w['eigener_haushalt'] else t('wishlist_we_have_it')
+                        ui.link(hinweis, f"/book/{w['im_regal_id']}") \
+                            .classes('text-xs text-amber-600 dark:text-amber-400 font-medium no-underline')
                     if w['bei_haushalt']:
                         ui.link(t('wishlist_borrow_from').format(name=w['bei_haushalt']),
                                 f"/buecherei/{w['bei_haushalt_id']}") \
@@ -115,15 +150,18 @@ def wunschliste_seite():
                     if w['note']:
                         ui.label(w['note']).classes('text-xs italic text-slate-500 dark:text-slate-400 line-clamp-2')
                     with ui.row().classes('gap-1 mt-1'):
-                        ui.button(t('wishlist_bought'), icon='add_shopping_cart',
-                                  on_click=lambda w=w: ui.navigate.to(f"/add?wunsch={w['id']}")) \
-                            .props('flat dense size=sm no-caps').classes('text-green-600 dark:text-green-400')
+                        # Ins (gemeinsame) Regal: jede Person im Haushalt des Wunsches
+                        if w['eigener_haushalt']:
+                            ui.button(t('wishlist_bought'), icon='add_shopping_cart',
+                                      on_click=lambda w=w: ui.navigate.to(f"/add?wunsch={w['id']}")) \
+                                .props('flat dense size=sm no-caps').classes('text-green-600 dark:text-green-400')
 
-                        def entfernen(w=w):
-                            database.loesche_wunsch(user_id, w['id'])
-                            ui_log_lang(f"[Wunschliste] Wunsch entfernt: {w['title']}")
-                            liste.refresh()
-                        ui.button(t('wishlist_remove'), icon='delete_outline', on_click=entfernen) \
-                            .props('flat dense size=sm no-caps').classes('text-red-500')
+                        if eigener:
+                            def entfernen(w=w):
+                                database.loesche_wunsch(user_id, w['id'])
+                                ui_log_lang(f"[Wunschliste] Wunsch entfernt: {w['title']}")
+                                liste.refresh()
+                            ui.button(t('wishlist_remove'), icon='delete_outline', on_click=entfernen) \
+                                .props('flat dense size=sm no-caps').classes('text-red-500')
 
         liste()

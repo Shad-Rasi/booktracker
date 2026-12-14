@@ -175,7 +175,7 @@ def formular_rendern(edit_id=None, daten=None, vorlage=None):
 
         # Aus der Wunschliste übernommen: Wunsch ist erfüllt
         if vorlage and not ist_edit:
-            database.loesche_wunsch(layout.aktiver_user_id(), vorlage['id'])
+            database.erfuelle_wunsch(layout.aktiver_user_id(), vorlage['id'])
 
         ui.notify(t('notify_saved'), type='positive')
         ui_log_lang('log_book_saved', title = title)
