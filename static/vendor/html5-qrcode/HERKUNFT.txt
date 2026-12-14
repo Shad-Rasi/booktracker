@@ -1,0 +1,2 @@
+html5-qrcode 2.3.8 (https://github.com/mebjas/html5-qrcode), Apache-2.0.
+Quelle: npm-Registry, Integrität (sha512) beim Übernehmen geprüft. Unverändert.

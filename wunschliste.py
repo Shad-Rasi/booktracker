@@ -15,6 +15,7 @@ from nicegui import ui
 import book_api
 import database
 import layout
+import scanner
 from layout import basis_layout
 from logger import ui_log_lang
 from translations import t
@@ -41,6 +42,7 @@ def wunschliste_seite(von: str = 'ALL'):
             with ui.row().classes('w-full items-center gap-2 no-wrap'):
                 isbn_input = ui.input(label=t('isbn_label')).classes('flex-1 sm:flex-none sm:w-64').props('outlined dense')
                 such_knopf = ui.button(icon='search').classes('bg-blue-600 text-white h-[40px]').tooltip(t('search'))
+                scanner.scan_knopf(isbn_input, lambda: isbn_suchen())
                 cover_vorschau = ui.image().classes('w-10 aspect-[2/3] rounded shadow object-cover')
                 cover_vorschau.set_visibility(False)
             with ui.row().classes('w-full gap-2 flex-col sm:flex-row'):
