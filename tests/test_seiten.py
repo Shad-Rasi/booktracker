@@ -157,6 +157,43 @@ async def test_goodreads_export_zaehlt_durchgaenge(user: User, monkeypatch):
     assert zeilen['ZZ Abgebrochen']['Exclusive Shelf'] == 'to-read'
 
 
+class _Anzeige:
+    """Ersatz für Label, Fortschrittsbalken und Log des Imports."""
+    value = ''
+    def set_text(self, text): self.text = text
+    def set_value(self, wert): pass
+    def update(self): pass
+
+
+async def test_export_und_reimport_legt_keine_duplikate_an(user: User, monkeypatch):
+    """Eigene ISBN-Werte (Box-ISBN + Bandnummer) und Bücher ohne ISBN dürfen beim Re-Import
+    nicht als neu gelten."""
+    import database
+    import settings
+    _buch('Box Band 2', isbn='9783551557407  2')
+    _buch('Box Band 3', isbn='97835515574073')
+    _buch('Ohne ISBN')
+    anzahl_vorher = len(database.lade_buecher_aus_db(1))
+
+    erfasst = {}
+    monkeypatch.setattr(settings.ui, 'download', lambda inhalt, filename=None, **kw: erfasst.setdefault('csv', inhalt))
+    await user.open('/settings')
+    with user.client:
+        settings.exportiere_buecher()
+    inhalt = erfasst['csv'].decode('utf-8')
+
+    eintraege = settings.import_datei_lesen(inhalt)
+    assert len(eintraege) == anzahl_vorher
+    await settings.import_queue_verarbeiten(eintraege, _Anzeige(), _Anzeige(), _Anzeige(), user.client)
+    assert len(database.lade_buecher_aus_db(1)) == anzahl_vorher
+
+    # Ein wirklich neues Buch ohne ISBN, zweimal in derselben Datei -> genau einmal angelegt
+    neu = settings.import_datei_lesen('Title,Author,ISBN13\nGanz neu,Jemand,=""\nGanz neu,Jemand,=""\n')
+    await settings.import_queue_verarbeiten(neu, _Anzeige(), _Anzeige(), _Anzeige(), user.client)
+    titel = [b['title'] for b in database.lade_buecher_aus_db(1)]
+    assert titel.count('Ganz neu') == 1
+
+
 async def test_api_und_health(user: User):
     import api
     from nicegui import app

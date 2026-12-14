@@ -21,20 +21,29 @@ def status_uebersetzen(goodreads_shelf):
     mapping = {'read': 'READ', 'currently-reading': 'READING', 'to-read': 'UNREAD'}
     return mapping.get(goodreads_shelf.lower().strip(), 'UNREAD')
 
+def isbn_normalisieren(isbn_raw):
+    """Entfernt Formatierung (Goodreads-="...", Bindestriche, Leerzeichen), prüft aber nicht auf Gültigkeit."""
+    if not isbn_raw:
+        return ''
+    return ''.join(str(isbn_raw).replace('=', '').replace('"', '').replace('-', '').replace('.', '').split())
+
+
 def isbn_bereinigen(isbn_raw):
-    if not isbn_raw: 
+    if not isbn_raw:
         return None
-    cleaned = (isbn_raw.replace('=', '')
-                       .replace('"', '')
-                       .replace('-', '')
-                       .replace('.', '')
-                       .replace(' ', '')
-                       .strip())
+    cleaned = isbn_normalisieren(isbn_raw)
     if cleaned.isdigit() and len(cleaned) in [10, 13]:
         return cleaned
     if len(cleaned) == 10 and cleaned[:9].isdigit() and cleaned[9].upper() == 'X':
         return cleaned.upper()
     return None
+
+def _titel_schluessel(titel, autor):
+    autor = (autor or '').strip()
+    if autor == t('unknown_author'):  # der Export schreibt diesen Platzhalter für Bücher ohne Autor
+        autor = ''
+    return ((titel or '').strip().casefold(), autor.casefold())
+
 
 class ImportLogAnzeige:
     """Kapselt das Log-Label des Imports: Setzen von .value aktualisiert den Text und scrollt nach oben.
@@ -61,8 +70,11 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
     erfolgreich, uebersprungen, fehler = 0, 0, 0
     
     alle_user_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id())
-    existierende_isbns = {str(b['isbn_13']).strip() for b in alle_user_buecher if b['isbn_13']}
-    
+    # Auch eigene, ungültige ISBN-Werte (z.B. Box-ISBN + Bandnummer) zählen für den Duplikat-Abgleich
+    existierende_isbns = {isbn_normalisieren(b['isbn_13']) for b in alle_user_buecher if isbn_normalisieren(b['isbn_13'])}
+    # Bücher ohne ISBN erkennt man nur an Titel + Autor
+    existierende_titel = {_titel_schluessel(b['title'], b['author']) for b in alle_user_buecher}
+
     with aktueller_client:
         log_view.value = f"🚀 === {t('import_log_start')} ===\n\n"
     
@@ -75,11 +87,18 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
             fortschritt_balken.set_value(aktuelle_nummer / gesamtzahl)
             fortschritt_balken.update()
         
-        if isbn and str(isbn).strip() in existierende_isbns:
+        isbn_roh = import_buch.get('isbn_roh', '') or (isbn or '')
+        titel_schluessel = _titel_schluessel(import_buch['title'], import_buch['author'])
+        if isbn_roh:
+            ist_duplikat = isbn_roh in existierende_isbns
+        else:
+            ist_duplikat = titel_schluessel in existierende_titel
+        if ist_duplikat:
             uebersprungen += 1
+            kennung = f"ISBN {isbn_roh}" if isbn_roh else import_buch['title'][:50]
             with aktueller_client:
                 fortschritt_label.set_text(f"{t('import_processing')} {aktuelle_nummer}/{gesamtzahl} ({prozent}%)")
-                log_view.value = f"🔵 [{aktuelle_nummer}/{gesamtzahl}] ISBN {isbn}: {t('import_log_skipped')}\n" + log_view.value
+                log_view.value = f"🔵 [{aktuelle_nummer}/{gesamtzahl}] {kennung}: {t('import_log_skipped')}\n" + log_view.value
             continue
             
         with aktueller_client:
@@ -88,7 +107,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
         book_data = {
             'title': import_buch['title'], 'subtitle': '', 'author': import_buch['author'],
             'translator': '', 'narrator': '', 'illustrator': '', 'editor': '',
-            'isbn': isbn if isbn else '', 'isbn_10': '', 'publisher': '', 'published_date': '',
+            'isbn': isbn_roh, 'isbn_10': '', 'publisher': '', 'published_date': '',
             'language': translations.hole_sprache(), 'description': '', 'pages': 0,
             'special': False, 'is_series': False, 'series_name': '', 'series_number': 0, 'location_id': None
         }
@@ -136,8 +155,10 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
 
         try:
             neue_id = database.speichere_buch_in_db(None, layout.aktiver_user_id(), book_data, user_data)
-            if isbn:
-                existierende_isbns.add(str(isbn).strip())  # Duplikate innerhalb derselben Datei abfangen
+            # Duplikate innerhalb derselben Datei abfangen
+            if isbn_roh:
+                existierende_isbns.add(isbn_roh)
+            existierende_titel.add(titel_schluessel)
             if neue_id and cover_url_to_download:
                 # Download im Thread, damit der Server während des Imports nicht blockiert
                 await asyncio.to_thread(database.lade_und_speichere_cover, neue_id, cover_url_to_download)
@@ -160,24 +181,35 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
         log_view.value = f"🏁 === {t('import_log_end')} ===\n{meldung}\n\n" + log_view.value
         ui.notify(meldung, type='positive' if erfolgreich > 0 else 'info')
 
+def import_datei_lesen(content):
+    """Goodreads-CSV oder reine ISBN-Liste in eine Liste von Import-Einträgen umwandeln.
+
+    'isbn' ist nur bei gültiger ISBN gesetzt (für die Online-Suche), 'isbn_roh' enthält auch
+    eigene Werte wie Box-ISBN + Bandnummer (für Duplikat-Abgleich und Speichern).
+    """
+    buecher_liste = []
+    if 'ISBN13' in content or 'Title' in content:
+        reader = csv.DictReader(io.StringIO(content))
+        for row in reader:
+            title, author, isbn13, shelf, rating = row.get('Title'), row.get('Author'), isbn_bereinigen(row.get('ISBN13')), row.get('Exclusive Shelf'), row.get('My Rating')
+            isbn_roh = isbn13 or isbn_normalisieren(row.get('ISBN13'))
+            if not title and not isbn_roh: continue
+            buecher_liste.append({
+                'title': title if title else f"ISBN: {isbn_roh}", 'author': author if author else t('unknown_author'),
+                'isbn': isbn13, 'isbn_roh': isbn_roh, 'status': status_uebersetzen(shelf) if shelf else 'UNREAD', 'rating': int(rating) if rating and rating.isdigit() else 0
+            })
+    else:
+        for zeile in content.splitlines():
+            isbn_rein = isbn_bereinigen(zeile)
+            if isbn_rein: buecher_liste.append({'title': f"ISBN: {isbn_rein}", 'author': t('unknown_author'), 'isbn': isbn_rein, 'status': 'UNREAD', 'rating': 0})
+    return buecher_liste
+
+
 async def handle_upload(e, status_container, upload_element, is_dark):
     try:
         content = (await e.file.read()).decode('utf-8')
-        buecher_liste = []
-        if 'ISBN13' in content or 'Title' in content:
-            reader = csv.DictReader(io.StringIO(content))
-            for row in reader:
-                title, author, isbn13, shelf, rating = row.get('Title'), row.get('Author'), isbn_bereinigen(row.get('ISBN13')), row.get('Exclusive Shelf'), row.get('My Rating')
-                if not title and not isbn13: continue
-                buecher_liste.append({
-                    'title': title if title else f"ISBN: {isbn13}", 'author': author if author else t('unknown_author'),
-                    'isbn': isbn13, 'status': status_uebersetzen(shelf) if shelf else 'UNREAD', 'rating': int(rating) if rating and rating.isdigit() else 0
-                })
-        else:
-            for zeile in content.splitlines():
-                isbn_rein = isbn_bereinigen(zeile)
-                if isbn_rein: buecher_liste.append({'title': f"ISBN: {isbn_rein}", 'author': t('unknown_author'), 'isbn': isbn_rein, 'status': 'UNREAD', 'rating': 0})
-            
+        buecher_liste = import_datei_lesen(content)
+
         if not buecher_liste:
             ui.notify(t('import_error_no_data'), type='warning')
             return
