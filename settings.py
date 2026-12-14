@@ -8,6 +8,7 @@ from collections import Counter
 from io import BytesIO
 from nicegui import ui, context
 import database
+import features
 import layout
 import book_api
 import translations
@@ -488,11 +489,10 @@ def einstellungen_seite():
                     current_settings = database.lade_user_settings(layout.aktiver_user_id())
                     
                     async def ui_einstellungen_speichern():
-                        database.speichere_user_settings(
-                            layout.aktiver_user_id(), 
-                            ansicht_select.value, 
-                            dark_switch.value,
-                            vorschlag_switch.value
+                        database.aktualisiere_user_settings(
+                            layout.aktiver_user_id(),
+                            view_mode=ansicht_select.value,
+                            dark_mode=dark_switch.value,
                         )
                         if dark_switch.value:
                             ui.dark_mode().enable()
@@ -520,17 +520,33 @@ def einstellungen_seite():
                             on_change=ui_einstellungen_speichern
                         ).classes(f'font-medium {text_main}')
 
-                    ui.separator().classes('my-3 dark:bg-slate-700')
+                # ==========================================
+                # SEKTION 1a: FUNKTIONEN AN/AUS
+                # ==========================================
+                with ui.card().classes(f'w-full p-6 border shadow-sm col-span-full {bg_card}'):
+                    ui.label(t('features_title')).classes(f'text-lg font-bold {text_main} mb-2')
+                    ui.label(t('features_subtitle')).classes(f'text-xs {text_sub} -mt-2 mb-4')
 
-                    with ui.row().classes('w-full items-center justify-between gap-4 flex-wrap mt-2'):
-                        with ui.column().classes('gap-0 flex-1 pr-4'):
-                            ui.label(t('settings_suggestion_title')).classes('font-bold text-sm text-slate-800 dark:text-slate-100')
-                            ui.label(t('settings_suggestion_desc')).classes('text-xs text-slate-400 leading-tight mt-0.5')
-                        
-                        vorschlag_switch = ui.switch(
-                            value=current_settings.get('buch_vorschlag_aktiv', False),
-                            on_change=ui_einstellungen_speichern
-                        ).props('color="blue"')
+                    aktive_funktionen = features.aktive(layout.aktiver_user_id())
+
+                    async def funktion_umschalten(schluessel, wert):
+                        features.setzen(layout.aktiver_user_id(), schluessel, wert)
+                        ui.notify(t('notify_saved'), type='positive', duration=1)
+                        await asyncio.sleep(0.2)
+                        ui.navigate.to('/settings')  # Menü neu aufbauen
+
+                    with ui.element('div').classes('w-full grid grid-cols-1 md:grid-cols-2 gap-3'):
+                        for funktion in features.FUNKTIONEN:
+                            with ui.row().classes('w-full items-center justify-between gap-3 no-wrap p-3 rounded-xl '
+                                                  'border border-slate-200 dark:border-slate-700/50 bg-slate-900/5 dark:bg-slate-900/40'):
+                                with ui.row().classes('items-center gap-3 no-wrap'):
+                                    ui.icon(funktion.icon, size='sm').classes('text-blue-500 dark:text-blue-400')
+                                    with ui.column().classes('gap-0'):
+                                        ui.label(t(f'feature_{funktion.schluessel}_title')).classes(f'font-bold text-sm {text_main}')
+                                        ui.label(t(f'feature_{funktion.schluessel}_desc')).classes(f'text-xs {text_sub} leading-tight')
+                                ui.switch(value=aktive_funktionen[funktion.schluessel],
+                                          on_change=lambda e, k=funktion.schluessel: funktion_umschalten(k, e.value)) \
+                                    .props('color="blue"')
 
                 # ==========================================
                 # SEKTION 1b: BUCH-QUELLEN (PROVIDER)
@@ -571,17 +587,8 @@ def einstellungen_seite():
                         aktueller_pool[index], aktueller_pool[ziel] = aktueller_pool[ziel], aktueller_pool[index]
                         api_order_str = ",".join(aktueller_pool)
                         
-                        # Aktuelle UI-Einstellungen frisch laden
-                        latest_settings = database.lade_user_settings(layout.aktiver_user_id())
-                        
-                        # In der DB abspeichern
-                        database.speichere_user_settings(
-                            layout.aktiver_user_id(),
-                            latest_settings['view_mode'],
-                            latest_settings['dark_mode'],
-                            latest_settings['buch_vorschlag_aktiv'],
-                            api_order_str
-                        )
+                        # In der DB abspeichern (nur die Reihenfolge, die übrigen Einstellungen bleiben)
+                        database.aktualisiere_user_settings(layout.aktiver_user_id(), api_priority=api_order_str)
                         
                         # In dein neues Live-Terminal loggen!
                         ui_log_lang(f"[Settings] API-Reihenfolge geändert: {api_order_str}")

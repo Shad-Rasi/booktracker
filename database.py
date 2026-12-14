@@ -292,9 +292,34 @@ def _migration_2_durchgaenge(cursor):
         _status_synchronisieren(cursor, user_id, book_id)
 
 
+def _migration_3_funktionen(cursor):
+    """Zuschaltbare Funktionen pro Nutzer (siehe features.py).
+
+    Der bisherige Schalter für den Buchvorschlag (user_settings.buch_vorschlag_aktiv) wird
+    übernommen; die alte Spalte bleibt stehen, wird aber nicht mehr verwendet.
+    """
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_features (
+            user_id INTEGER NOT NULL,
+            feature TEXT NOT NULL,
+            aktiv INTEGER NOT NULL,
+            PRIMARY KEY (user_id, feature),
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+    # Sehr alte Datenbanken kennen die Spalte noch nicht – dann gibt es nichts zu übernehmen.
+    spalten = {zeile[1] for zeile in cursor.execute("PRAGMA table_info(user_settings)")}
+    if 'buch_vorschlag_aktiv' in spalten:
+        cursor.execute("""
+            INSERT OR IGNORE INTO user_features (user_id, feature, aktiv)
+            SELECT user_id, 'suggestion', 1 FROM user_settings WHERE buch_vorschlag_aktiv = 1
+        """)
+
+
 MIGRATIONEN = [
     (1, _migration_1_altbestand),
     (2, _migration_2_durchgaenge),
+    (3, _migration_3_funktionen),
 ]
 
 
@@ -1226,12 +1251,11 @@ def lade_user_settings(user_id):
                     return {
                         'dark_mode': False, 
                         'view_mode': 'PAGINATED', 
-                        'buch_vorschlag_aktiv': False,
                         'api_priority': 'isbn_de,google_books'  # Fallback
                     }
 
             abfrage = """
-                SELECT dark_mode, view_mode, buch_vorschlag_aktiv, api_priority
+                SELECT dark_mode, view_mode, api_priority
                 FROM user_settings WHERE user_id = ?
             """
             row = cursor.execute(abfrage, (user_id,)).fetchone()
@@ -1246,7 +1270,6 @@ def lade_user_settings(user_id):
             return {
                 'dark_mode': bool(row['dark_mode']) if row else False,
                 'view_mode': row['view_mode'] if row and row['view_mode'] else 'PAGINATED',
-                'buch_vorschlag_aktiv': bool(row['buch_vorschlag_aktiv']) if row else False,
                 'api_priority': row['api_priority'] if row and row['api_priority'] else 'isbn_de,google_books'
             }
     except Exception as e:
@@ -1254,19 +1277,46 @@ def lade_user_settings(user_id):
         return {
             'dark_mode': False, 
             'view_mode': 'PAGINATED', 
-            'buch_vorschlag_aktiv': False,
             'api_priority': 'isbn_de,google_books'
         }
 
-def speichere_user_settings(user_id, view_mode, dark_mode, vorschlag_aktiv, api_priority='isbn_de,google_books'):
-    """Speichert die UI-Einstellungen, den Spaßprojekt-Status und die API-Priorität dauerhaft ab."""
+_USER_SETTINGS_SPALTEN = {'view_mode', 'dark_mode', 'api_priority'}
+
+
+def aktualisiere_user_settings(user_id, **werte):
+    """Ändert nur die übergebenen Einstellungen (view_mode, dark_mode, api_priority).
+
+    Früher wurde immer die ganze Zeile ersetzt: Wer z.B. den Dark Mode umschaltete, setzte
+    damit die Reihenfolge der Buch-Quellen auf den Standard zurück.
+    """
+    unbekannt = set(werte) - _USER_SETTINGS_SPALTEN
+    if unbekannt:
+        raise ValueError(f"Unbekannte Einstellung(en): {', '.join(sorted(unbekannt))}")
+    if 'dark_mode' in werte:
+        werte['dark_mode'] = int(bool(werte['dark_mode']))
     with get_connection() as conn:
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT OR REPLACE INTO user_settings (user_id, view_mode, dark_mode, buch_vorschlag_aktiv, api_priority)
-            VALUES (?, ?, ?, ?, ?)
-        """, (user_id, view_mode, int(dark_mode), int(vorschlag_aktiv), api_priority))
+        conn.execute("INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,))
+        if werte:
+            spalten = ', '.join(f"{k} = ?" for k in werte)
+            conn.execute(f"UPDATE user_settings SET {spalten} WHERE user_id = ?", (*werte.values(), user_id))
         conn.commit()
+
+
+def lade_user_features(user_id):
+    """Vom Nutzer umgestellte Funktionen: {feature: bool}. Der Rest gilt mit Standardwert (features.py)."""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT feature, aktiv FROM user_features WHERE user_id = ?", (user_id,)).fetchall()
+        return {r['feature']: bool(r['aktiv']) for r in rows}
+
+
+def speichere_user_feature(user_id, feature, aktiv):
+    with get_connection() as conn:
+        conn.execute("""
+            INSERT INTO user_features (user_id, feature, aktiv) VALUES (?, ?, ?)
+            ON CONFLICT(user_id, feature) DO UPDATE SET aktiv = excluded.aktiv
+        """, (user_id, feature, int(bool(aktiv))))
+        conn.commit()
+
 
 def datenbank_strukturen_leeren():
     """Löscht den Inhalt aller Tabellen, falls die Datei zur Laufzeit gesperrt ist."""

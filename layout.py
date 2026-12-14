@@ -3,6 +3,7 @@ from datetime import datetime
 import random
 from nicegui import app, ui
 import database
+import features
 import translations
 from translations import t
 from logger import ui_log_lang
@@ -160,8 +161,7 @@ def quick_log_modal():
                     ui.notify(f"{t('book_finished')} 🎉", type='positive')
                     ui_log_lang('log_book_finished', title=book_title)
 
-                    user_settings = database.lade_user_settings(current_user_id)
-                    if user_settings.get('buch_vorschlag_aktiv', False):
+                    if features.ist_aktiv('suggestion', current_user_id):
                         log_dialog.close()
                         ui.timer(0.5, global_vorschlag_modal_oeffnen, once=True)
                         return
@@ -226,6 +226,7 @@ def basis_layout(titel_key: str = None):
 
     user_ui = database.lade_user_settings(current_user_id)
     ui.dark_mode().value = user_ui['dark_mode']
+    funktionen = features.aktive(current_user_id)
 
     titel_text = translations.t(titel_key)
     ui.page_title(titel_text)
@@ -276,9 +277,11 @@ def basis_layout(titel_key: str = None):
         ('calendar_month', 'calendar', '/calendar'),
         ('settings', 'settings', '/settings')
     ]
+    # Abgeschaltete Funktionen verschwinden aus dem Menü (Einstellungen → Funktionen)
+    nav_items = [n for n in nav_items if features.route_aktiv(n[2], funktionen)]
 
     # Vorschlags-Modal EINMAL pro Seite erstellen; Desktop- und Mobil-Button nutzen dasselbe
-    if user_ui.get('buch_vorschlag_aktiv', False):
+    if funktionen['suggestion']:
         vorschlag_modal_erstellen(current_user_id, bg_modal_card, text_modal_main)
 
     with ui.element('div').classes('w-full desktop-nav').style('display: none;'):
@@ -288,22 +291,18 @@ def basis_layout(titel_key: str = None):
                     ui.image('/static/favicon.png').classes('w-10 h-10 rounded-md object-cover shadow-sm bg-white p-0.5 mr-2')
 
                 # "/" ohne Parameter = Regal mit zurückgesetzten Filtern (Filter stehen in der URL)
-                ui.link(t('my_shelf'), '/').classes('text-white hover:text-slate-300 no-underline text-lg')
-                ui.link(t('authors'), '/authors').classes('text-white hover:text-slate-300 no-underline text-lg')
-                ui.link(t('series'), '/series').classes('text-white hover:text-slate-300 no-underline text-lg')
-                ui.link(t('genres'), '/genres').classes('text-white hover:text-slate-300 no-underline text-lg')
-                ui.link(t('stats'), '/statistics').classes('text-white hover:text-slate-300 no-underline text-lg')
-                ui.link(t('calendar'), '/calendar').classes('text-white hover:text-slate-300 no-underline text-lg')
-                ui.link(t('settings'), '/settings').classes('text-white hover:text-slate-300 no-underline text-lg')
+                for _, lang_key, route in nav_items:
+                    ui.link(t(lang_key), route).classes('text-white hover:text-slate-300 no-underline text-lg')
             
             with ui.row().classes('items-center gap-4'):
-                if user_ui.get('buch_vorschlag_aktiv', False):
+                if funktionen['suggestion']:
                     ui.button(icon='casino', on_click=global_vorschlag_modal_oeffnen) \
                         .props('round flat dense size=md') \
                         .classes('text-blue-400 hover:bg-slate-700') \
                         .tooltip(t('roll_book'))
 
-                ui.button(icon='bookmark_add', on_click=quick_log_modal).props('round flat dense size=md').classes('text-emerald-400 hover:bg-slate-700').tooltip(t('quick_log_title'))
+                if funktionen['quick_log']:
+                    ui.button(icon='bookmark_add', on_click=quick_log_modal).props('round flat dense size=md').classes('text-emerald-400 hover:bg-slate-700').tooltip(t('quick_log_title'))
 
                 def user_wechseln(e):
                     setze_aktiven_user(e.value)
@@ -323,7 +322,7 @@ def basis_layout(titel_key: str = None):
 
     with ui.element('div').classes('w-full mobile-nav-container').style('display: none;'):
         with ui.element('div').classes('fixed top-3 right-3 z-[101] flex items-center gap-2'):
-            if user_ui.get('buch_vorschlag_aktiv', False):
+            if funktionen['suggestion']:
                 ui.button(icon='casino', on_click=global_vorschlag_modal_oeffnen) \
                     .props('round flat dense size=sm') \
                     .classes('text-blue-500 bg-white/80 dark:bg-slate-800/80 backdrop-blur-md shadow-sm border border-slate-200 dark:border-slate-700')
@@ -383,7 +382,8 @@ def basis_layout(titel_key: str = None):
                     ui.icon(icon, size='xs').classes(f'{icon_color} transition-transform')
                     ui.label(t(lang_key)).classes(f'text-[8px] tracking-tight {text_color} line-clamp-1 text-center')
 
-            ui.button(icon='bookmark_add', on_click=quick_log_modal).props('flat round dense size=sm').classes('text-emerald-400 shrink-0 ml-1')
+            if funktionen['quick_log']:
+                ui.button(icon='bookmark_add', on_click=quick_log_modal).props('flat round dense size=sm').classes('text-emerald-400 shrink-0 ml-1')
 
     with ui.element('div').classes('w-full p-4 md:p-6 max-w-7xl mx-auto pt-2 md:pt-24 bg-slate-50 dark:bg-slate-900 content-safe'):
         yield

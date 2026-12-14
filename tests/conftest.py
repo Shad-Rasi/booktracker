@@ -69,7 +69,7 @@ def tabellen_leeren():
     if not os.path.exists('data/database.db'):
         return
     con = sqlite3.connect('data/database.db')
-    for tabelle in ('reading_logs', 'reading_cycles', 'book_genres', 'genres', 'user_books', 'books'):
+    for tabelle in ('user_features', 'reading_logs', 'reading_cycles', 'book_genres', 'genres', 'user_books', 'books'):
         con.execute(f'DELETE FROM {tabelle}')
     con.commit()
     con.close()

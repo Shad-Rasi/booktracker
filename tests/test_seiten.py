@@ -142,7 +142,7 @@ async def test_endlos_regal_laedt_in_bloecken(user: User):
     endlos_block = 48  # main.ENDLOS_BLOCK (main nicht importieren: würde die App ein zweites Mal aufbauen)
     for i in range(60):
         _buch(f'Massenbuch {i:03d}')
-    database.speichere_user_settings(1, 'INFINITE', False, False)
+    database.aktualisiere_user_settings(1, view_mode='INFINITE')
     try:
         await user.open('/')
         erster_block = len(user.find('Massenbuch').elements)
@@ -153,7 +153,23 @@ async def test_endlos_regal_laedt_in_bloecken(user: User):
         assert len(user.find('Massenbuch').elements) == 60
         await user.should_see('ZZ Zweimal gelesen')
     finally:
-        database.speichere_user_settings(1, 'PAGINATED', False, False)
+        database.aktualisiere_user_settings(1, view_mode='PAGINATED')
+
+
+async def test_abgeschaltete_funktion_verschwindet_aus_menue(user: User):
+    import features
+
+    def menue_ziele():
+        return {e.props.get('href') for e in user.find(ui.link).elements}
+
+    await user.open('/')
+    assert '/calendar' in menue_ziele()
+    features.setzen(1, 'calendar', False)
+    await user.open('/')
+    assert '/calendar' not in menue_ziele()
+    assert '/statistics' in menue_ziele()
+    await user.open('/settings')
+    await user.should_see('Funktionen')
 
 
 async def test_uebersichtsseiten_rendern(user: User):
