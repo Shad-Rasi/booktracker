@@ -102,6 +102,12 @@ RELOAD=true python main.py
 
 ```
 
+**4. Run the tests**
+
+The test suite lives in `tests/` and runs automatically for every pull request. To run it
+yourself, see [tests/README.md](tests/README.md) — always in a fresh copy, never next to
+your real `data/` folder.
+
 ---
 
 ## ⚙️ Configuration

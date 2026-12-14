@@ -60,7 +60,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
     gesamtzahl = len(buecher_liste)
     erfolgreich, uebersprungen, fehler = 0, 0, 0
     
-    alle_user_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
+    alle_user_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id())
     existierende_isbns = {str(b['isbn_13']).strip() for b in alle_user_buecher if b['isbn_13']}
     
     with aktueller_client:
@@ -105,7 +105,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
         if isbn:
             try:
                 # 1. Bevorzugte API-Reihenfolge aus den User-Settings laden
-                user_settings = database.lade_user_settings(layout.aktiver_user_id)
+                user_settings = database.lade_user_settings(layout.aktiver_user_id())
                 # Falls noch nichts gespeichert ist, nehmen wir deine Standard-Reihenfolge
                 api_order_str = user_settings.get('api_priority', 'isbn_de,google_books')
                 provider_reihenfolge = api_order_str.split(',')
@@ -135,7 +135,7 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
                 ui_log_lang(t('logs_import_error').format(isbn=isbn, error=str(api_err)))
 
         try:
-            neue_id = database.speichere_buch_in_db(None, layout.aktiver_user_id, book_data, user_data)
+            neue_id = database.speichere_buch_in_db(None, layout.aktiver_user_id(), book_data, user_data)
             if isbn:
                 existierende_isbns.add(str(isbn).strip())  # Duplikate innerhalb derselben Datei abfangen
             if neue_id and cover_url_to_download:
@@ -207,7 +207,7 @@ async def handle_upload(e, status_container, upload_element, is_dark):
 
 def exportiere_buecher():
     try:
-        buecher_daten = database.lade_buecher_aus_db(layout.aktiver_user_id)
+        buecher_daten = database.lade_buecher_aus_db(layout.aktiver_user_id())
         if not buecher_daten:
             ui.notify(t('export_empty_library'), type='warning')
             return
@@ -228,7 +228,7 @@ def exportiere_buecher():
 
         # Read Count / Date Read aus den abgeschlossenen Durchgängen (zweimal gelesen = 2)
         anzahl_gelesen, letztes_ende = Counter(), {}
-        for d in database.lade_durchgaenge_fuer_user(layout.aktiver_user_id, nur_gelesen=True):
+        for d in database.lade_durchgaenge_fuer_user(layout.aktiver_user_id(), nur_gelesen=True):
             anzahl_gelesen[d['book_id']] += 1
             if d['finished_at']:
                 letztes_ende[d['book_id']] = max(d['finished_at'], letztes_ende.get(d['book_id'], ''))
@@ -253,13 +253,13 @@ def exportiere_buecher():
             ownership_db = b['ownership'] or 'OWNED'
             
             owned_status = "0" if ownership_db == 'GIVEN_AWAY' else "1"
-            owned_notes = "Weggegeben" if ownership_db == 'GIVEN_AWAY' else ""
+            owned_notes = t('ownership_given_away') if ownership_db == 'GIVEN_AWAY' else ""
             
             if ownership_db == 'LENT':
-                owned_notes = "Verliehen"
+                owned_notes = t('LENT')
 
             row = [
-                b_id, b['title'], b['author'] or "Unbekannt", "", "", b['isbn_10'] or "", isbn13_formatted,
+                b_id, b['title'], b['author'] or t('unknown_author'), "", "", b['isbn_10'] or "", isbn13_formatted,
                 b['rating'] if b['rating'] is not None else 0, "0.0", b['publisher'] or "", binding, b['pages'] or 0,
                 erscheinungsjahr, erscheinungsjahr, date_read, heute_slash, "", "", exclusive_shelf,
                 b['description'] or "", "", "", str(anzahl_gelesen[b_id]),
@@ -282,8 +282,7 @@ def exportiere_buecher():
 
 def backup_erstellen():
     try:
-        db_path_obj = getattr(database, 'DB_PATH', None)
-        db_datei = str(db_path_obj) if db_path_obj else os.path.join('data', 'db2.db')
+        db_datei = str(database.DB_PATH)
         covers_dir, autoren_dir = os.path.join('data', 'covers'), os.path.join('data', 'authors')
         zip_buffer = BytesIO()
         with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
@@ -303,10 +302,10 @@ def backup_erstellen():
                         zip_file.write(file_path, arcname=os.path.join('media', arcname))
         zip_buffer.seek(0)
         ui.download(zip_buffer.getvalue(), filename="buecherregal_backup.zip")
-        ui.notify("Backup erfolgreich erstellt und heruntergeladen!", type='positive')
+        ui.notify(t('notify_backup_created'), type='positive')
         ui_log_lang('log_creating_backup_data_successful')
     except Exception as e:
-        ui.notify(f"Fehler beim Backup erstellen: {str(e)}", type='negative')
+        ui.notify(t('notify_backup_create_error').format(error=e), type='negative')
         ui_log_lang('log_creating_backup_data_error', error=str(e))
 
 async def backup_einspielen(e):
@@ -316,8 +315,7 @@ async def backup_einspielen(e):
         else:
             raise AttributeError("NiceGUI 'e.file' nicht gefunden.")
         zip_buffer = BytesIO(zip_content)
-        db_path_obj = getattr(database, 'DB_PATH', None)
-        db_datei = str(db_path_obj) if db_path_obj else os.path.join('data', 'db2.db')
+        db_datei = str(database.DB_PATH)
         data_dir = 'data'
         # Nur in diese Ordner dürfen Mediendateien aus dem Backup geschrieben werden
         erlaubte_ordner = [os.path.realpath(os.path.join(data_dir, o)) for o in ('covers', 'authors')]
@@ -336,7 +334,7 @@ async def backup_einspielen(e):
         with zipfile.ZipFile(zip_buffer, 'r') as zip_file:
             dateien_im_zip = zip_file.namelist()
             if not any(f.endswith('.db') for f in dateien_im_zip):
-                ui.notify("Ungültiges Backup: Keine Datenbank-Datei (.db) im ZIP gefunden!", type='negative')
+                ui.notify(t('notify_backup_no_db'), type='negative')
                 ui_log_lang('log_wrong_backup_data')
                 return
 
@@ -368,16 +366,15 @@ async def backup_einspielen(e):
 
         # Ältere Backups auf den aktuellen Tabellenstand bringen (z.B. neue Tabelle app_settings)
         database.init_db()
-        ui.notify("🎉 Backup erfolgreich eingespielt! Bitte lade die Seite neu.", type='positive', duration=5)
+        ui.notify(t('notify_backup_restored'), type='positive', duration=5)
         ui_log_lang('log_import_backup_data_successful')
     except Exception as ex:
-        ui.notify(f"Fehler beim Einspielen des Backups: {str(ex)}", type='negative')
+        ui.notify(t('notify_backup_restore_error').format(error=ex), type='negative')
         ui_log_lang('log_import_backup_data_error', error=str(ex))
 
 def werksreset_ausfuehren():
     try:
-        db_path_obj = getattr(database, 'DB_PATH', None)
-        db_datei = str(db_path_obj) if db_path_obj else os.path.join('data', 'db2.db')
+        db_datei = str(database.DB_PATH)
         covers_dir, autoren_dir = os.path.join('data', 'covers'), os.path.join('data', 'authors')
         if os.path.exists(db_datei):
             try: os.remove(db_datei)
@@ -385,19 +382,18 @@ def werksreset_ausfuehren():
         for ordner_pfad in [covers_dir, autoren_dir]:
             if os.path.exists(ordner_pfad): shutil.rmtree(ordner_pfad)
             os.makedirs(ordner_pfad, exist_ok=True)
-        if hasattr(database, 'init_db'): database.init_db()
-        elif hasattr(database, 'create_tables'): database.create_tables()
-        ui.notify("💥 Werksreset erfolgreich! Alle Daten wurden gelöscht.", type='warning', duration=5)
+        database.init_db()
+        ui.notify(t('notify_reset_done'), type='warning', duration=5)
         ui_log_lang('log_reset_success')
     except Exception as e:
-        ui.notify(f"Fehler beim Werksreset: {str(e)}", type='negative')
+        ui.notify(t('notify_reset_error').format(error=e), type='negative')
         ui_log_lang('log_reset_error', error=str(e))
 
 
 
 @ui.page('/settings')
 def einstellungen_seite():
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     dark_prop = 'dark' if is_dark else ''
@@ -433,11 +429,11 @@ def einstellungen_seite():
                     ui.label(t('ui_design_title')).classes(f'text-lg font-bold {text_main} mb-2')
                     ui.label(t('ui_design_subtitle')).classes(f'text-xs {text_sub} -mt-2 mb-4')
                     
-                    current_settings = database.lade_user_settings(layout.aktiver_user_id)
+                    current_settings = database.lade_user_settings(layout.aktiver_user_id())
                     
                     async def ui_einstellungen_speichern():
                         database.speichere_user_settings(
-                            layout.aktiver_user_id, 
+                            layout.aktiver_user_id(), 
                             ansicht_select.value, 
                             dark_switch.value,
                             vorschlag_switch.value
@@ -488,7 +484,7 @@ def einstellungen_seite():
                     ui.label(t('metadata_sources_subtitle')).classes(f'text-xs {text_sub} mb-4 leading-tight')
 
                     # 1. Wir laden die Priorität direkt aus den echten User-Settings
-                    current_settings = database.lade_user_settings(layout.aktiver_user_id)
+                    current_settings = database.lade_user_settings(layout.aktiver_user_id())
                     aktueller_pool = current_settings.get('api_priority', 'isbn_de,google_books').split(',')
 
                     @ui.refreshable
@@ -520,11 +516,11 @@ def einstellungen_seite():
                         api_order_str = ",".join(aktueller_pool)
                         
                         # Aktuelle UI-Einstellungen frisch laden
-                        latest_settings = database.lade_user_settings(layout.aktiver_user_id)
+                        latest_settings = database.lade_user_settings(layout.aktiver_user_id())
                         
                         # In der DB abspeichern
                         database.speichere_user_settings(
-                            layout.aktiver_user_id,
+                            layout.aktiver_user_id(),
                             latest_settings['view_mode'],
                             latest_settings['dark_mode'],
                             latest_settings['buch_vorschlag_aktiv'],
@@ -571,7 +567,7 @@ def einstellungen_seite():
                             for u_id, u_name in user_liste:
                                 with ui.element('div').classes(f'flex items-center rounded-full pl-3 pr-1 py-1 gap-2 shadow-sm {bg_pill}'):
                                     ui.label(u_name).classes('text-sm font-medium')
-                                    if u_id == layout.aktiver_user_id:
+                                    if u_id == layout.aktiver_user_id():
                                         ui.badge(t('active'), color='blue').classes('text-[10px]')
                                     else:
                                         async def user_loeschen_klick(id_zu_loeschen=u_id, name_zu_loeschen=u_name):
@@ -648,7 +644,7 @@ def einstellungen_seite():
                             if not name:
                                 ui.notify(t('error_empty_name'), type='warning')
                                 return
-                            if database.speichere_genre_in_db(layout.aktiver_user_id, name):
+                            if database.speichere_genre_in_db(layout.aktiver_user_id(), name):
                                 ui.notify(f'"{name}" {t("notify_genre_added")}', type='positive')
                                 ui_log_lang('log_create_genre_success', name=name)
                                 neues_genre_input.value = ''
@@ -658,7 +654,7 @@ def einstellungen_seite():
                                 ui_log_lang('log_create_genre_error', name=name)
                         ui.button(icon='add', on_click=genre_speichern).classes('bg-slate-700 text-white p-2.5 rounded shadow-sm')
 
-                    andere_user = database.lade_andere_user_mit_genres(layout.aktiver_user_id)
+                    andere_user = database.lade_andere_user_mit_genres(layout.aktiver_user_id())
                     if andere_user:
                         with ui.element('div').classes('w-full p-3 rounded border border-dashed border-slate-300 dark:border-slate-700 mb-4 bg-slate-50/50 dark:bg-slate-900/50 flex flex-col gap-2'):
                             ui.label(t('profile_copy:')).classes(f'text-xs font-bold uppercase tracking-wider {text_sub}')
@@ -671,7 +667,7 @@ def einstellungen_seite():
                                     if not user_auswahl.value:
                                         ui.notify(t('choose_user_first'), type='warning')
                                         return
-                                    database.kopiere_genres_von_user(user_auswahl.value, layout.aktiver_user_id)
+                                    database.kopiere_genres_von_user(user_auswahl.value, layout.aktiver_user_id())
                                     ui.notify(t('genre_copy_successful'), type='positive')
                                     ui_log_lang('log_copy_genre_success', name=user_auswahl)
                                     user_auswahl.value = None
@@ -684,7 +680,7 @@ def einstellungen_seite():
                     
                     @ui.refreshable
                     def genre_liste_refresh():
-                        genres = database.lade_alle_genres(layout.aktiver_user_id)
+                        genres = database.lade_alle_genres(layout.aktiver_user_id())
                         with ui.element('div').classes('flex flex-wrap gap-2'):
                             if not genres:
                                 ui.label(t('no_genres_hint')).classes('text-xs italic text-slate-400')

@@ -4,9 +4,32 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  pull_request:
+    branches:
+      - main
 
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      # Tests laufen im selben Image, das später veröffentlicht wird
+      # (inklusive der Systembibliotheken für den PDF-Export).
+      - name: Test-Image bauen
+        run: docker build -t booktracker:test .
+
+      - name: Tests ausführen
+        run: |
+          docker run --rm --entrypoint sh -v "$PWD:/src:ro" booktracker:test -c \
+            "cp -r /src/. /tmp/work && cd /tmp/work && rm -rf data \
+             && pip install --no-cache-dir -q -r requirements-dev.txt \
+             && python -m pytest -q"
+
   build-and-push:
+    needs: tests
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - name: Code auschecken
@@ -32,5 +55,5 @@ jobs:
         with:
           context: .
           push: true
-          tags: ${{ steps.meta.outputs.tags }} # REPARIERT: steps statt id
-          labels: ${{ steps.meta.outputs.labels }} # REPARIERT: steps statt id
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

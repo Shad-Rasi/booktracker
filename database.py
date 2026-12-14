@@ -445,16 +445,10 @@ def loesche_user_aus_db(user_id):
             return False
 
 
-def lade_buecher_aus_db(user_id):
-    """Holt die Liste aller Bücher inklusive der globalen Details und des Nutzerstatus.
-
-    Zugriff per Spaltenname, z.B. b['title'], b['status'], b['location_name'].
-    status/rating sind None, wenn der Nutzer (noch) keinen Eintrag hat;
-    started_at/finished_at stammen aus dem neuesten Lesedurchgang.
-    """
-    with get_connection() as conn:
-        cursor = conn.cursor()
-        query = '''
+# Gemeinsame Spaltenliste für lade_buecher_aus_db und lade_buch (Zugriff per Name, z.B. b['title']).
+# status/rating sind None, wenn der Nutzer (noch) keinen Eintrag hat;
+# started_at/finished_at stammen aus dem neuesten Lesedurchgang.
+_BUCH_ABFRAGE = '''
             SELECT
                 b.id, b.title, b.author, b.isbn_13, b.pages,
                 ub.status, ub.rating, b.special,
@@ -466,10 +460,19 @@ def lade_buecher_aus_db(user_id):
             FROM books b
             LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
             LEFT JOIN locations l ON b.location_id = l.id
-            ORDER BY LOWER(b.title) ASC
-        '''
-        cursor.execute(query, (user_id,))
-        return cursor.fetchall()
+'''
+
+
+def lade_buecher_aus_db(user_id):
+    """Alle Bücher inklusive globaler Details und Nutzerstatus, nach Titel sortiert."""
+    with get_connection() as conn:
+        return conn.execute(_BUCH_ABFRAGE + " ORDER BY LOWER(b.title) ASC", (user_id,)).fetchall()
+
+
+def lade_buch(user_id, book_id):
+    """Genau ein Buch (gleiche Spalten wie lade_buecher_aus_db) oder None."""
+    with get_connection() as conn:
+        return conn.execute(_BUCH_ABFRAGE + " WHERE b.id = ?", (user_id, book_id)).fetchone()
 
 def speichere_buch_in_db(active_id, user_id, book_data, user_data):
     """Fügt ein Buch mit allen erweiterten Metadaten hinzu oder aktualisiert es.
@@ -1153,17 +1156,17 @@ def lade_user_settings(user_id):
                         'api_priority': 'isbn_de,google_books'  # Fallback
                     }
 
-            # Jetzt erst führen wir das Insert aus – absolut Foreign-Key-sicher!
-            # Hinweis: api_priority nutzt hier den in der Tabelle definierten DEFAULT-Wert
-            cursor.execute("INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,))
-            conn.commit()
-            
-            # Die eigentlichen Settings auslesen (Erweitert um api_priority)
-            cursor.execute("""
-                SELECT dark_mode, view_mode, buch_vorschlag_aktiv, api_priority 
+            abfrage = """
+                SELECT dark_mode, view_mode, buch_vorschlag_aktiv, api_priority
                 FROM user_settings WHERE user_id = ?
-            """, (user_id,))
-            row = cursor.fetchone()
+            """
+            row = cursor.execute(abfrage, (user_id,)).fetchone()
+            if row is None:
+                # Nur beim allerersten Mal anlegen (Tabellen-Standardwerte) – vorher wurde bei
+                # JEDEM Lesen geschrieben, und das passiert mehrmals pro Seitenaufbau
+                cursor.execute("INSERT OR IGNORE INTO user_settings (user_id) VALUES (?)", (user_id,))
+                conn.commit()
+                row = cursor.execute(abfrage, (user_id,)).fetchone()
             
             # Mapping für die Rückgabe
             return {
@@ -1195,7 +1198,7 @@ def datenbank_strukturen_leeren():
     """Löscht den Inhalt aller Tabellen, falls die Datei zur Laufzeit gesperrt ist."""
     import sqlite3
     # Nutzt direkt dein Path-Objekt und macht einen String daraus
-    db_pfad = str(DB_PATH) if 'DB_PATH' in globals() else os.path.join('data', 'db2.db')
+    db_pfad = str(DB_PATH)
     if not os.path.exists(db_pfad):
         return
         
@@ -1260,6 +1263,22 @@ def lade_genres_eines_buches(book_id, user_id):
             ORDER BY g.name ASC
         """, (book_id, user_id))
         return [row[0] for row in cursor.fetchall()]
+
+def lade_genres_aller_buecher(user_id):
+    """Alle Genre-Zuordnungen des Nutzers in EINER Abfrage: {book_id: [genre, ...]} (alphabetisch).
+    Für Listen wie das Regal – statt lade_genres_eines_buches pro Buch aufzurufen."""
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT bg.book_id, g.name
+            FROM genres g
+            JOIN book_genres bg ON g.id = bg.genre_id
+            WHERE g.user_id = ?
+            ORDER BY g.name ASC
+        """, (user_id,)).fetchall()
+    ergebnis = {}
+    for row in rows:
+        ergebnis.setdefault(row['book_id'], []).append(row['name'])
+    return ergebnis
 
 def lade_andere_user_mit_genres(aktuelle_user_id):
     """Holt alle User, die nicht der aktuelle User sind und Genres besitzen."""

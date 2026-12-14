@@ -1,12 +1,20 @@
 from contextlib import contextmanager
 from datetime import datetime
-import sys
 import random
 from nicegui import app, ui
 import database
 import translations
 from translations import t
 from logger import ui_log_lang
+
+# Aktiver Nutzer pro Browser (in app.storage.user, NICHT global – sonst teilen sich alle Browser einen Wert)
+def aktiver_user_id():
+    return app.storage.user.get('aktiver_user_id', 1)
+
+
+def setze_aktiven_user(user_id):
+    app.storage.user['aktiver_user_id'] = user_id
+
 
 # Das Vorschlags-Modal wird pro Seitenaufruf in app.storage.client abgelegt (NICHT global),
 # sonst würde ein Klick in Browser A das Modal von Browser B öffnen.
@@ -82,7 +90,7 @@ def vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_moda
 
 def quick_log_modal():
     """Öffnet ein globales Dialogfenster für den schnellen Lese-Eintrag – optimiert für Querformat."""
-    current_user_id = sys.modules[__name__].aktiver_user_id
+    current_user_id = aktiver_user_id()
     
     user_ui = database.lade_user_settings(current_user_id)
     is_dark = user_ui['dark_mode']
@@ -130,7 +138,7 @@ def quick_log_modal():
                 cursor = conn.cursor()
                 cursor.execute("SELECT title, pages FROM books WHERE id = ?", (b_id,))
                 row = cursor.fetchone()
-                book_title = row['title'] if row and row['title'] else "Unbekanntes Buch"
+                book_title = row['title'] if row and row['title'] else t('unknown_book')
                 max_pages = row['pages'] if row and row['pages'] else 0
 
             erfolg, meldung = database.trage_lese_log_ein(current_user_id, b_id, int(neue_seite), gewaehltes_datum)
@@ -185,13 +193,13 @@ def basis_layout(titel_key: str = None):
             
             for u_id, u_name in alle_user:
                 if u_name.strip().lower() == proxy_user_name:
-                    app.storage.user['aktiver_user_id'] = u_id
+                    setze_aktiven_user(u_id)
                     user_gefunden = True
                     break
             
             # Sicherheitsnetz: Wenn die Schleife durchläuft und niemanden findet
             if not user_gefunden:
-                app.storage.user['aktiver_user_id'] = 1 # Fallback auf ID 1
+                setze_aktiven_user(1) # Fallback auf ID 1
             
             app.storage.user['authelia_initial_erledigt'] = True
             
@@ -199,14 +207,14 @@ def basis_layout(titel_key: str = None):
             print(f"Fehler bei initialer Layout-User-Zuweisung: {e}")
 
     
-    current_user_id = sys.modules[__name__].aktiver_user_id
+    current_user_id = aktiver_user_id()
     
     alle_user = database.lade_alle_user()
     user_options = {u[0]: u[1] for u in alle_user}
     
     if current_user_id not in user_options and user_options:
         current_user_id = list(user_options.keys())[0]
-        sys.modules[__name__].aktiver_user_id = current_user_id
+        setze_aktiven_user(current_user_id)
 
     user_ui = database.lade_user_settings(current_user_id)
     is_dark = user_ui['dark_mode']
@@ -292,7 +300,7 @@ def basis_layout(titel_key: str = None):
                 ui.button(icon='bookmark_add', on_click=quick_log_modal).props('round flat dense size=md').classes('text-emerald-400 hover:bg-slate-700').tooltip(t('quick_log_title'))
 
                 def user_wechseln(e):
-                    app.storage.user['aktiver_user_id'] = e.value
+                    setze_aktiven_user(e.value)
                     ui.run_javascript('window.location.reload()')
 
                 ui.select(options=user_options, value=current_user_id, on_change=user_wechseln).props('dark dense options-dense borderless').classes('w-36 text-white text-sm font-bold bg-slate-700 px-2 py-1 rounded')
@@ -303,7 +311,7 @@ def basis_layout(titel_key: str = None):
                     ui.run_javascript('window.location.reload()')
 
                 ui.select(options={'de': '🇩🇪 DE', 'en': '🇬🇧 EN'}, 
-                        value=sys.modules[__name__].aktuelle_sprache, 
+                        value=translations.hole_sprache(), 
                         on_change=sprache_wechseln) \
                     .props('dark dense options-dense borderless').classes('w-20 text-white text-sm')
 
@@ -329,7 +337,7 @@ def basis_layout(titel_key: str = None):
                 ui.label(t('User')).classes('text-xs text-slate-400 uppercase tracking-wider font-semibold')
                 
                 def mobile_user_wechseln(e):
-                    app.storage.user['aktiver_user_id'] = e.value
+                    setze_aktiven_user(e.value)
                     ui.run_javascript('window.location.reload()')
                 
                 ui.select(options=user_options, value=current_user_id, on_change=mobile_user_wechseln) \
@@ -343,7 +351,7 @@ def basis_layout(titel_key: str = None):
                     ui.run_javascript('window.location.reload()')
 
                 ui.select(options={'de': '🇩🇪 Deutsch', 'en': '🇬🇧 English'}, 
-                        value=sys.modules[__name__].aktuelle_sprache, 
+                        value=translations.hole_sprache(), 
                         on_change=mobile_sprache_wechseln) \
                     .props(f'outlined dense {select_modal_prop}').classes('w-full text-sm')
 
@@ -373,32 +381,3 @@ def basis_layout(titel_key: str = None):
 
     with ui.element('div').classes('w-full p-4 md:p-6 max-w-7xl mx-auto pt-2 md:pt-24 bg-slate-50 dark:bg-slate-900 content-safe'):
         yield
-
-
-# =========================================================================
-# MAGIC SESSION-WRAPPER (Version 0.6.4 - Bereinigt ohne Authelia-Zwang)
-# =========================================================================
-class LayoutModuleWrapper:
-    def __init__(self, wrapped_module):
-        self._wrapped_module = wrapped_module
-
-    @property
-    def aktiver_user_id(self):
-        return app.storage.user.get('aktiver_user_id', 1)
-
-    @aktiver_user_id.setter
-    def aktiver_user_id(self, value):
-        app.storage.user['aktiver_user_id'] = value
-
-    @property
-    def aktuelle_sprache(self):
-        return app.storage.user.get('aktuelle_sprache', 'de')
-
-    @aktuelle_sprache.setter
-    def aktuelle_sprache(self, value):
-        app.storage.user['aktuelle_sprache'] = value
-
-    def __getattr__(self, name):
-        return getattr(self._wrapped_module, name)
-
-sys.modules[__name__] = LayoutModuleWrapper(sys.modules[__name__])

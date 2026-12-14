@@ -10,7 +10,7 @@ from translations import t
 
 @ui.page('/series')
 def reihen_uebersicht():
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     # REPARIERT: Nutzt jetzt den eindeutigen Key 'series_title' für den Tab ("Buchreihen")
@@ -18,7 +18,7 @@ def reihen_uebersicht():
         ui.label(t('series_title')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100 mb-2')
         ui.label(t('series_subtitle')).classes('text-sm text-slate-500 dark:text-slate-400 mb-6')
         
-        alle_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
+        alle_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id())
         
         reihen_dict = {}
         for b in alle_buecher:
@@ -62,7 +62,7 @@ def reihen_uebersicht():
         # --- DYNAMISCHER KACHEL-CONTAINER ---
         @ui.refreshable
         def reihen_raster_refresh():
-            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id)
+            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
             is_dark_fresh = user_ui_fresh['dark_mode']
             
             bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark_fresh else 'bg-slate-50 border-slate-200 text-slate-700'
@@ -109,7 +109,7 @@ def reihen_uebersicht():
 
 @ui.page('/series/{series_name}')
 def reihen_detailseite(series_name: str):
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     bg_buch_karte = 'bg-slate-800 border-slate-700' if is_dark else 'bg-white border-slate-100'
@@ -121,7 +121,7 @@ def reihen_detailseite(series_name: str):
         ui.button(t('back_to_series'), icon='arrow_back', on_click=lambda: ui.navigate.to('/series')) \
             .props('flat dense').classes('text-slate-500 dark:text-slate-400 mb-4')
             
-        alle_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
+        alle_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id())
         reihen_buecher = []
         
         for b in alle_buecher:
@@ -135,7 +135,7 @@ def reihen_detailseite(series_name: str):
         
         if reihen_buecher:
             autor_name = reihen_buecher[0]['author'] or t('unknown_author')
-            autor_id = database.hole_autoren_id_durch_name(layout.aktiver_user_id, autor_name)
+            autor_id = database.hole_autoren_id_durch_name(layout.aktiver_user_id(), autor_name)
             
             if autor_id:
                 ui.label(autor_name) \

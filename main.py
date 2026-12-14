@@ -105,16 +105,17 @@ def sortiere_buecher_logik(buecher_liste, kriterium):
 
 
 def formatierte_daten_holen():
-    rows = database.lade_buecher_aus_db(layout.aktiver_user_id)
+    rows = database.lade_buecher_aus_db(layout.aktiver_user_id())
     status_text_mapping = {'READING': t('reading'), 'READ': t('read'), 'UNREAD': t('unread'), 'ABANDONED': t('abandoned')}
     existierende_covers = set(os.listdir(COVER_DIR))
+    genres_je_buch = database.lade_genres_aller_buecher(layout.aktiver_user_id())  # 1 Abfrage statt 1 pro Buch
 
     ergebnis = []
     for r in rows:
         b_id = r['id']
         cover_datei = f"{b_id}.jpg"
         cover_url = f"/covers/{cover_datei}" if cover_datei in existierende_covers else None
-        genres_des_buches = database.lade_genres_eines_buches(b_id, layout.aktiver_user_id)
+        genres_des_buches = genres_je_buch.get(b_id, [])
 
         ergebnis.append({
             'id': b_id,
@@ -154,7 +155,7 @@ class RegalSeite:
         self.seite = seite
         self.alle_buecher = formatierte_daten_holen()
         self.gefilterte_buecher = []
-        self.view_mode = database.lade_user_settings(layout.aktiver_user_id)['view_mode']
+        self.view_mode = database.lade_user_settings(layout.aktiver_user_id())['view_mode']
         self._zuruecksetzen_laeuft = False
 
         # UI-Elemente, werden in hauptseite() gesetzt
@@ -336,7 +337,7 @@ def _seite_aus_url(wert):
 def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str = 'ALL',
                ort: str = 'ALL', genre: str = 'ALL', sort: str = 'title_asc', seite: str = '1'):
     regale = database.lade_alle_regale()
-    globale_genres = database.lade_alle_genres(layout.aktiver_user_id)
+    globale_genres = database.lade_alle_genres(layout.aktiver_user_id())
 
     # =========================================================================
     # URL-PARAMETER PRÜFEN: Ungültige Werte (z.B. nach Nutzerwechsel ein Genre, das
@@ -366,7 +367,7 @@ def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str =
             ui.label(t('my_shelf')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100')
             ui.button(t('add_book'), on_click=lambda: ui.navigate.to('/add')).classes('bg-green-600 text-white')
 
-        user_ui = database.lade_user_settings(layout.aktiver_user_id)
+        user_ui = database.lade_user_settings(layout.aktiver_user_id())
         is_dark = user_ui['dark_mode']
         dark_prop = 'dark popup-content-class="dark"' if is_dark else ''
 

@@ -12,7 +12,7 @@ from logger import ui_log_lang
 
 @ui.page('/authors')
 def autoren_uebersicht():
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     # REPARIERT: Nutzt jetzt den eindeutigen Key 'authors_title' für den Tab ("Autoren & Schriftsteller")
@@ -20,7 +20,7 @@ def autoren_uebersicht():
         ui.label(t('authors_title')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100 mb-2')
         ui.label(t('authors_subtitle')).classes('text-sm text-slate-500 dark:text-slate-400 mb-6')
         
-        alle_autoren = database.lade_alle_autoren_aus_db(layout.aktiver_user_id)
+        alle_autoren = database.lade_alle_autoren_aus_db(layout.aktiver_user_id())
         
         if not alle_autoren:
             with ui.card().classes('w-full p-6 text-center bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700'):
@@ -40,7 +40,7 @@ def autoren_uebersicht():
         # --- DYNAMISCHER KACHEL-CONTAINER ---
         @ui.refreshable
         def autoren_raster_refresh():
-            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id)
+            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
             is_dark_fresh = user_ui_fresh['dark_mode']
             
             bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark_fresh else 'bg-slate-50 border-slate-200 text-slate-700'
@@ -75,11 +75,11 @@ def autoren_uebersicht():
 
 @ui.page('/author/{author_id}')
 def autor_detailseite(author_id: int):
-    user_ui = database.lade_user_settings(layout.aktiver_user_id)
+    user_ui = database.lade_user_settings(layout.aktiver_user_id())
     is_dark = user_ui['dark_mode']
     
     autor_details = database.lade_autor_details(author_id)
-    autor_name = autor_details['name'] if autor_details else "Unbekannter Autor"
+    autor_name = autor_details['name'] if autor_details else t('unknown_author')
     
     # REPARIERT: Übergibt dem Layout den echten Autorennamen als Titel. Da dieser Name kein Key 
     # in der translations.py ist, schreibt das Layout ihn stur als Text oben in den Browsertab!
@@ -89,7 +89,7 @@ def autor_detailseite(author_id: int):
             .props('flat dense').classes('text-slate-500 dark:text-slate-400 mb-4')
 
         autor_name_fuer_buecher = autor_details['name'] if autor_details else ""
-        buecher = database.lade_buecher_von_autor(layout.aktiver_user_id, autor_name_fuer_buecher)
+        buecher = database.lade_buecher_von_autor(layout.aktiver_user_id(), autor_name_fuer_buecher)
         autoren_isbns = [b['isbn_13'] for b in buecher if b['isbn_13'] and str(b['isbn_13']).strip()]
 
         def formatiere_lebensdatum(datum_str, sprache):
@@ -113,7 +113,7 @@ def autor_detailseite(author_id: int):
 
         @ui.refreshable
         def profil_kopf_refresh():
-            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id)
+            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
             is_dark_fresh = user_ui_fresh['dark_mode']
             dark_prop_fresh = 'dark' if is_dark_fresh else ''
             
@@ -144,7 +144,7 @@ def autor_detailseite(author_id: int):
                             
                             with ui.row().classes('gap-1 items-center'):
                                 async def api_abruf_starten():
-                                    ui.notify(f'Suche Daten für {a_name} bei isbn.de...', type='info')
+                                    ui.notify(t('author_notify_searching').format(name=a_name), type='info')
                                     api_data = await book_api.hole_autoren_metadaten_async(a_name, isbn_liste=autoren_isbns)
                                     
                                     if api_data:
@@ -154,11 +154,11 @@ def autor_detailseite(author_id: int):
                                             a_id, api_data['bio'], api_data['birth_date'],
                                             api_data['death_date'], api_data['image_url']
                                         )
-                                        ui.notify('Autorendaten erfolgreich aktualisiert! 🎉', type='positive')
+                                        ui.notify(t('author_notify_updated'), type='positive')
                                         ui_log_lang('log_author_data_saved', author=a_name)
                                         profil_kopf_refresh.refresh()
                                     else:
-                                        ui.notify('Keine Daten auf isbn.de oder Open Library gefunden.', type='warning')
+                                        ui.notify(t('author_notify_not_found'), type='warning')
                                         ui_log_lang('log_author_data_save_error', author=a_name)
 
                                 ui.button(icon='auto_fix_high', on_click=api_abruf_starten) \
