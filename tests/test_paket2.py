@@ -52,7 +52,6 @@ def test_migration_uebernimmt_alten_vorschlag_schalter(db, nutzer):
         conn.execute("DROP TABLE user_features")
         conn.execute("INSERT OR IGNORE INTO user_settings (user_id) VALUES (?), (?)", (an, aus))
         conn.execute("UPDATE user_settings SET buch_vorschlag_aktiv = 1 WHERE user_id = ?", (an,))
-        conn.execute("PRAGMA user_version = 2")
-    db.init_db()
+        db._migration_3_funktionen(conn.cursor())
     assert features.ist_aktiv('suggestion', an) is True
     assert features.ist_aktiv('suggestion', aus) is False

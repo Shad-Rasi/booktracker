@@ -103,8 +103,8 @@ def test_buecher_ohne_isbn_und_duplikate(db, buch_anlegen):
     with pytest.raises(db.BuchExistiertBereits) as fehler:
         buch_anlegen(1, 'Duplikat', isbn='9783161484100')
     assert fehler.value.book_id == c
-    assert tuple(db.hole_buch_durch_isbn(' 9783161484100 ')) == (c, 'Mit ISBN')
-    assert db.hole_buch_durch_isbn('') is None
+    assert tuple(db.hole_buch_durch_isbn(1, ' 9783161484100 ')) == (c, 'Mit ISBN')
+    assert db.hole_buch_durch_isbn(1, '') is None
     assert db.lade_buch(1, c)['status'] == 'READ', "Duplikat hat das vorhandene Buch nicht überschrieben"
 
 

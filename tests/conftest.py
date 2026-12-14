@@ -71,5 +71,9 @@ def tabellen_leeren():
     con = sqlite3.connect('data/database.db')
     for tabelle in ('user_features', 'reading_logs', 'reading_cycles', 'book_genres', 'genres', 'user_books', 'books'):
         con.execute(f'DELETE FROM {tabelle}')
+    # Haushalte zurück auf den Ausgangszustand: alle Nutzer in Haushalt 1, keine weiteren
+    con.execute('UPDATE users SET household_id = 1')
+    con.execute('DELETE FROM locations WHERE household_id != 1')
+    con.execute('DELETE FROM households WHERE id != 1')
     con.commit()
     con.close()

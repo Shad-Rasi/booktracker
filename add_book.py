@@ -32,7 +32,7 @@ def buch_bearbeiten(book_id: int):
 
 def formular_rendern(edit_id=None, daten=None):
     ist_edit = edit_id is not None
-    regale = database.lade_alle_regale()
+    regale = database.lade_alle_regale(layout.aktiver_user_id())
     
     globale_genres = database.lade_alle_genres(layout.aktiver_user_id())
     genre_liste_auswahl = [g[1] for g in globale_genres]
@@ -157,7 +157,7 @@ def formular_rendern(edit_id=None, daten=None):
         try:
             ziel_id = database.speichere_buch_in_db(edit_id, layout.aktiver_user_id(), book_data, user_data)
         except database.BuchExistiertBereits as ex:
-            vorhandenes = database.hole_buch_durch_isbn(book_data['isbn'])
+            vorhandenes = database.hole_buch_durch_isbn(layout.aktiver_user_id(), book_data['isbn'])
             duplikat_dialog_zeigen(ex.book_id, vorhandenes['title'] if vorhandenes else title)
             return
 
@@ -328,7 +328,7 @@ def formular_rendern(edit_id=None, daten=None):
         cover_box.set_visibility(False)
 
         # Schon VOR der Online-Suche prüfen, ob das Buch bereits im Regal steht
-        vorhandenes = database.hole_buch_durch_isbn(isbn_wert)
+        vorhandenes = database.hole_buch_durch_isbn(layout.aktiver_user_id(), isbn_wert)
         if vorhandenes:
             duplikat_dialog_zeigen(vorhandenes['id'], vorhandenes['title'])
             return

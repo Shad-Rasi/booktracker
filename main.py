@@ -360,7 +360,7 @@ def _seite_aus_url(wert):
 @ui.page('/')
 def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str = 'ALL',
                ort: str = 'ALL', genre: str = 'ALL', sort: str = 'title_asc', seite: str = '1'):
-    regale = database.lade_alle_regale()
+    regale = database.lade_alle_regale(layout.aktiver_user_id())
     globale_genres = database.lade_alle_genres(layout.aktiver_user_id())
 
     # =========================================================================

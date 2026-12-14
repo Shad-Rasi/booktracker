@@ -180,18 +180,19 @@ def init_db():
         )
         """)
 
-        # Standard-User anlegen
-        cursor.execute("SELECT COUNT(*) FROM users")
-        if cursor.fetchone()[0] == 0:
-            cursor.execute("INSERT INTO users (name) VALUES (?)", ("Booktracker User",))
-            
-        # Standard-Regale anlegen
-        cursor.execute("SELECT COUNT(*) FROM locations")
-        if cursor.fetchone()[0] == 0:
-            cursor.execute("INSERT INTO locations (name) VALUES (?)", ("Wohnzimmer Hauptregal",))
-            cursor.execute("INSERT INTO locations (name) VALUES (?)", ("Nachttisch",))
-            cursor.execute("INSERT INTO locations (name) VALUES (?)", ("Arbeitszimmer",))
-            
+        # Standard-User und -Regale nur in Datenbanken vor den Haushalten (Migration 4) –
+        # also bei einer ganz neuen Datenbank. Die Migration ordnet sie dann Haushalt 1 zu.
+        if not _spalte_existiert(cursor, 'locations', 'household_id'):
+            cursor.execute("SELECT COUNT(*) FROM users")
+            if cursor.fetchone()[0] == 0:
+                cursor.execute("INSERT INTO users (name) VALUES (?)", ("Booktracker User",))
+
+            cursor.execute("SELECT COUNT(*) FROM locations")
+            if cursor.fetchone()[0] == 0:
+                cursor.execute("INSERT INTO locations (name) VALUES (?)", ("Wohnzimmer Hauptregal",))
+                cursor.execute("INSERT INTO locations (name) VALUES (?)", ("Nachttisch",))
+                cursor.execute("INSERT INTO locations (name) VALUES (?)", ("Arbeitszimmer",))
+
         conn.commit()
 
         # Ausstehende Datenbank-Updates (Migrationen) ausführen
@@ -316,10 +317,111 @@ def _migration_3_funktionen(cursor):
         """)
 
 
+_BUECHER_SPALTEN = """
+    title TEXT NOT NULL,
+    subtitle TEXT,
+    author TEXT,
+    translator TEXT,
+    narrator TEXT,
+    illustrator TEXT,
+    editor TEXT,
+    isbn_13 TEXT,
+    isbn_10 TEXT,
+    publisher TEXT,
+    published_date TEXT,
+    language TEXT,
+    description TEXT,
+    pages INTEGER DEFAULT 0,
+    special BOOLEAN DEFAULT FALSE,
+    is_series BOOLEAN DEFAULT FALSE,
+    series_name TEXT,
+    series_number INTEGER DEFAULT 0,
+    location_id INTEGER,
+    ownership TEXT DEFAULT 'OWNED',
+    format TEXT DEFAULT 'PHYSICAL',
+    quantity INTEGER DEFAULT 1
+"""
+
+
+def _tabelle_tauschen(cursor, alt, neu):
+    """Ersetzt Tabelle `alt` durch `neu` und behält den AUTOINCREMENT-Zähler.
+
+    Ohne den Zähler bekämen neue Bücher wieder IDs von bereits gelöschten – und damit
+    deren liegengebliebene Cover-Datei.
+    """
+    zaehler = cursor.execute("SELECT seq FROM sqlite_sequence WHERE name = ?", (alt,)).fetchone()
+    cursor.execute(f"DROP TABLE {alt}")
+    cursor.execute(f"ALTER TABLE {neu} RENAME TO {alt}")
+    if zaehler:
+        cursor.execute("DELETE FROM sqlite_sequence WHERE name = ?", (alt,))
+        cursor.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)",
+                       (alt, max(zaehler[0], cursor.execute(f"SELECT COALESCE(MAX(id), 0) FROM {alt}").fetchone()[0])))
+
+
+def _migration_4_haushalte(cursor):
+    """Mehrere Haushalte (getrennte Büchereien) in einer Installation.
+
+    Jeder Nutzer, jedes Buch und jeder Standort gehört zu genau einem Haushalt. Alles
+    Bestehende wird Haushalt 1. ISBN und Standortname sind nur noch je Haushalt eindeutig –
+    das lässt sich in SQLite nicht nachträglich ändern, deshalb werden books und locations
+    neu aufgebaut (läuft mit abgeschalteten Fremdschlüsseln, siehe _migrationen_ausfuehren).
+    Lesedaten (Durchgänge, Einträge) bleiben beim Nutzer, auch wenn er umzieht.
+    """
+    cursor.execute("""
+        CREATE TABLE households (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE
+        )
+    """)
+    cursor.execute("INSERT INTO households (id, name) VALUES (1, 'Mein Haushalt')")
+    cursor.execute("ALTER TABLE users ADD COLUMN household_id INTEGER NOT NULL DEFAULT 1 REFERENCES households(id)")
+
+    # Standorte
+    cursor.execute("""
+        CREATE TABLE locations_neu (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            household_id INTEGER NOT NULL REFERENCES households(id),
+            name TEXT NOT NULL,
+            description TEXT,
+            UNIQUE(household_id, name)
+        )
+    """)
+    cursor.execute("""INSERT INTO locations_neu (id, household_id, name, description)
+                      SELECT id, 1, name, description FROM locations""")
+    _tabelle_tauschen(cursor, 'locations', 'locations_neu')
+
+    # Bücher: nur Spalten übernehmen, die die alte Tabelle wirklich hat
+    cursor.execute(f"""
+        CREATE TABLE books_neu (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            {_BUECHER_SPALTEN},
+            household_id INTEGER NOT NULL REFERENCES households(id),
+            FOREIGN KEY (location_id) REFERENCES locations(id),
+            UNIQUE(household_id, isbn_13)
+        )
+    """)
+    vorhanden = {r['name'] for r in cursor.execute("PRAGMA table_info(books)")}
+    neu = [r['name'] for r in cursor.execute("PRAGMA table_info(books_neu)")]
+    spalten = [s for s in neu if s in vorhanden and s not in ('location_id', 'household_id')]
+    liste = ', '.join(spalten)
+    # Verweise auf nicht (mehr) vorhandene Standorte werden dabei geleert
+    standort = ("CASE WHEN location_id IN (SELECT id FROM locations) THEN location_id END"
+                if 'location_id' in vorhanden else "NULL")
+    cursor.execute(f"""
+        INSERT INTO books_neu ({liste}, location_id, household_id)
+        SELECT {liste}, {standort}, 1 FROM books
+    """)
+    _tabelle_tauschen(cursor, 'books', 'books_neu')
+
+
+_migration_4_haushalte.fremdschluessel_aus = ('users', 'locations', 'books')
+
+
 MIGRATIONEN = [
     (1, _migration_1_altbestand),
     (2, _migration_2_durchgaenge),
     (3, _migration_3_funktionen),
+    (4, _migration_4_haushalte),
 ]
 
 
@@ -373,9 +475,21 @@ def _migrationen_ausfuehren(conn):
         print(f"[Datenbank] Sicherung vor Update angelegt: {pfad}", flush=True)
 
     for nr, funktion in ausstehend:
+        # Tabellen-Umbauten (DROP + RENAME) brauchen abgeschaltete Fremdschlüssel, sonst würde
+        # DROP TABLE books per ON DELETE CASCADE alle Lesedaten mitlöschen. Das Pragma wirkt nur
+        # außerhalb einer Transaktion; geprüft wird danach mit foreign_key_check.
+        # Das Attribut nennt die umgebauten Tabellen, deren Verweise danach geprüft werden.
+        ohne_fremdschluessel = getattr(funktion, 'fremdschluessel_aus', ())
+        if ohne_fremdschluessel:
+            cursor.execute("PRAGMA foreign_keys = OFF")
         try:
             cursor.execute("BEGIN")
             funktion(cursor)
+            if ohne_fremdschluessel:
+                for tabelle in ohne_fremdschluessel:
+                    fehler = cursor.execute(f"PRAGMA foreign_key_check({tabelle})").fetchall()
+                    if fehler:
+                        raise RuntimeError(f"Fremdschlüssel verletzt in {tabelle}: {len(fehler)} Zeile(n)")
             cursor.execute(f"PRAGMA user_version = {int(nr)}")
             conn.commit()
             print(f"[Datenbank] Update {nr} ({funktion.__name__}) ausgeführt", flush=True)
@@ -383,16 +497,25 @@ def _migrationen_ausfuehren(conn):
             conn.rollback()
             print(f"[Datenbank] FEHLER bei Update {nr} ({funktion.__name__}) – Änderungen zurückgerollt", flush=True)
             raise
+        finally:
+            if ohne_fremdschluessel:
+                cursor.execute("PRAGMA foreign_keys = ON")
 
 
-def hole_buch_durch_isbn(isbn):
-    """Liefert (id, title) des Buchs mit dieser ISBN-13 oder None."""
+# Haushalt des Nutzers als Unterabfrage – Parameter ist die user_id. Alle Bücher- und
+# Standort-Abfragen filtern damit, so muss kein Aufrufer den Haushalt selbst mitgeben.
+_HAUSHALT_VON = "(SELECT household_id FROM users WHERE id = ?)"
+
+
+def hole_buch_durch_isbn(user_id, isbn):
+    """Liefert (id, title) des Buchs mit dieser ISBN-13 im Haushalt des Nutzers oder None."""
     isbn = _isbn_oder_none(isbn)
     if not isbn:
         return None
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, title FROM books WHERE isbn_13 = ?", (isbn,))
+        cursor.execute(f"SELECT id, title FROM books WHERE isbn_13 = ? AND household_id = {_HAUSHALT_VON}",
+                       (isbn, user_id))
         return cursor.fetchone()
 
 
@@ -424,23 +547,27 @@ def get_user_id_by_name(username):
         row = cursor.fetchone()
         return row[0] if row else None
         
-def speichere_user_in_db(name):
-    """Legt einen neuen User an und verknüpft ihn automatisch mit allen vorhandenen Büchern."""
+def speichere_user_in_db(name, household_id=None):
+    """Legt einen neuen User im angegebenen Haushalt an (ohne Angabe: im ersten Haushalt)
+    und verknüpft ihn mit den Büchern dieses Haushalts."""
     try:
         with get_connection() as conn:
             cursor = conn.cursor()
-            
+
             # 1. Prüfen, ob der User bereits existiert
             cursor.execute("SELECT id FROM users WHERE name = ?", (name,))
             if cursor.fetchone():
                 return False
-                
+
+            if household_id is None:
+                household_id = cursor.execute("SELECT MIN(id) FROM households").fetchone()[0]
+
             # 2. Den neuen User in die Tabelle schreiben
-            cursor.execute("INSERT INTO users (name) VALUES (?)", (name,))
+            cursor.execute("INSERT INTO users (name, household_id) VALUES (?, ?)", (name, household_id))
             neue_user_id = cursor.lastrowid # Die gerade erzeugte ID abgreifen
-            
-            # 3. AUTOMATISIERUNG: Alle globalen Bücher ermitteln
-            cursor.execute("SELECT id FROM books")
+
+            # 3. AUTOMATISIERUNG: Alle Bücher des Haushalts ermitteln
+            cursor.execute("SELECT id FROM books WHERE household_id = ?", (household_id,))
             alle_buch_ids = [row[0] for row in cursor.fetchall()]
             
             # 4. Jedes Buch mit dem Status 'UNREAD' für den neuen User verknüpfen
@@ -507,15 +634,17 @@ _BUCH_ABFRAGE = '''
 
 
 def lade_buecher_aus_db(user_id):
-    """Alle Bücher inklusive globaler Details und Nutzerstatus, nach Titel sortiert."""
+    """Alle Bücher des Haushalts inklusive Details und Nutzerstatus, nach Titel sortiert."""
     with get_connection() as conn:
-        return conn.execute(_BUCH_ABFRAGE + " ORDER BY LOWER(b.title) ASC", (user_id,)).fetchall()
+        return conn.execute(_BUCH_ABFRAGE + f" WHERE b.household_id = {_HAUSHALT_VON} ORDER BY LOWER(b.title) ASC",
+                            (user_id, user_id)).fetchall()
 
 
 def lade_buch(user_id, book_id):
-    """Genau ein Buch (gleiche Spalten wie lade_buecher_aus_db) oder None."""
+    """Genau ein Buch des Haushalts (gleiche Spalten wie lade_buecher_aus_db) oder None."""
     with get_connection() as conn:
-        return conn.execute(_BUCH_ABFRAGE + " WHERE b.id = ?", (user_id, book_id)).fetchone()
+        return conn.execute(_BUCH_ABFRAGE + f" WHERE b.id = ? AND b.household_id = {_HAUSHALT_VON}",
+                            (user_id, book_id, user_id)).fetchone()
 
 def speichere_buch_in_db(active_id, user_id, book_data, user_data):
     """Fügt ein Buch mit allen erweiterten Metadaten hinzu oder aktualisiert es.
@@ -531,27 +660,32 @@ def speichere_buch_in_db(active_id, user_id, book_data, user_data):
         cursor = conn.cursor()
 
         if active_id is None:
+            haushalt = cursor.execute("SELECT household_id FROM users WHERE id = ?", (user_id,)).fetchone()
+            if haushalt is None:
+                raise ValueError(f"Unbekannter Nutzer: {user_id}")
+            haushalt = haushalt[0]
             if isbn_13:
-                cursor.execute("SELECT id FROM books WHERE isbn_13 = ?", (isbn_13,))
+                cursor.execute("SELECT id FROM books WHERE isbn_13 = ? AND household_id = ?", (isbn_13, haushalt))
                 vorhanden = cursor.fetchone()
                 if vorhanden:
                     raise BuchExistiertBereits(vorhanden[0])
 
-            # 1. NEU: ownership, format und quantity direkt hier beim Erstellen mitgeben
+            # Neues Buch gehört zum Haushalt des Nutzers, der es anlegt
             cursor.execute(
                 """INSERT INTO books
                    (title, subtitle, author, translator, narrator, illustrator, editor,
                     isbn_13, isbn_10, publisher, published_date, language, description,
                     pages, special, is_series, series_name, series_number, location_id,
-                    ownership, format, quantity) -- HIERHER VERSCHOBEN
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    ownership, format, quantity, household_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (book_data['title'], book_data.get('subtitle'), book_data['author'],
                  book_data.get('translator'), book_data.get('narrator'), book_data.get('illustrator'), book_data.get('editor'),
                  isbn_13, book_data.get('isbn_10'), book_data.get('publisher'),
                  book_data.get('published_date'), book_data.get('language'), book_data.get('description'),
                  book_data['pages'], book_data['special'], book_data['is_series'],
                  book_data['series_name'], book_data['series_number'], book_data.get('location_id'),
-                 user_data.get('ownership', 'OWNED'), user_data.get('format', 'PHYSICAL'), user_data.get('quantity', 1))
+                 user_data.get('ownership', 'OWNED'), user_data.get('format', 'PHYSICAL'), user_data.get('quantity', 1),
+                 haushalt)
             )
             # ID des gerade angelegten Buches (NICHT über die ISBN suchen – die kann leer sein)
             book_id = cursor.lastrowid
@@ -594,23 +728,25 @@ def loesche_buch_aus_db(book_id):
         cursor.execute("DELETE FROM books WHERE id = ?", (book_id,))
         conn.commit()
 
-def lade_alle_regale():
-    """Lädt alle verfügbaren Regale für Formular-Dropdowns."""
+def lade_alle_regale(user_id):
+    """Lädt die Regale/Standorte des Haushalts für Formular-Dropdowns."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, name FROM locations ORDER BY name ASC;")
+        cursor.execute(f"SELECT id, name FROM locations WHERE household_id = {_HAUSHALT_VON} ORDER BY name ASC",
+                       (user_id,))
         return cursor.fetchall()
 
-def speichere_regal_in_db(name, description=""):
-    """Fügt ein neues Bücherregal/Standort in die Datenbank ein."""
+def speichere_regal_in_db(user_id, name, description=""):
+    """Fügt ein neues Bücherregal/Standort im Haushalt des Nutzers ein."""
     with get_connection() as conn:
         cursor = conn.cursor()
         try:
-            cursor.execute("INSERT INTO locations (name, description) VALUES (?, ?)", (name, description))
+            cursor.execute(f"INSERT INTO locations (household_id, name, description) VALUES ({_HAUSHALT_VON}, ?, ?)",
+                           (user_id, name, description))
             conn.commit()
             return True
         except sqlite3.IntegrityError:
-            return False # Name existiert schon (UNIQUE)
+            return False # Name existiert im Haushalt schon (UNIQUE)
 
 def loesche_regal_aus_db(location_id):
     """Setzt die location_id bei betroffenen Büchern auf NULL und löscht das Regal."""
@@ -627,10 +763,10 @@ def loesche_regal_aus_db(location_id):
             print(f"Fehler beim Löschen des Regals: {e}")
             return False
 
-def lade_alle_autoren_aus_db(user_id=None):
+def lade_alle_autoren_aus_db(user_id):
     """
-    Holt alle Autoren aus der globalen Tabelle, von denen im System 
-    überhaupt Bücher existieren (da alle Bücher für alle Nutzer sichtbar sind).
+    Holt alle Autoren aus der globalen Tabelle, von denen im Haushalt des Nutzers
+    Bücher existieren. Autoren selbst (Bio, Bild) gehören allen Haushalten gemeinsam.
     Stellt sicher, dass neue Autoren aus der 'books'-Tabelle in 'authors' eingepflegt werden.
     """
     with get_connection() as conn:
@@ -647,12 +783,13 @@ def lade_alle_autoren_aus_db(user_id=None):
         conn.commit()
         
         # 2. Schritt: Genau die Autoren ausgeben, die auch wirklich ein Buch im System haben.
-        cursor.execute("""
-            SELECT DISTINCT a.id, a.name, a.bio, a.image_url, a.local_image_path 
+        cursor.execute(f"""
+            SELECT DISTINCT a.id, a.name, a.bio, a.image_url, a.local_image_path
             FROM authors a
             JOIN books b ON TRIM(b.author) = a.name
+            WHERE b.household_id = {_HAUSHALT_VON}
             ORDER BY a.name ASC
-        """)
+        """, (user_id,))
         
         return cursor.fetchall()
 
@@ -702,13 +839,13 @@ def lade_buecher_von_autor(user_id, autoren_name):
         cursor = conn.cursor()
         # Ein LEFT JOIN sorgt dafür, dass das Buch IMMER geladen wird, 
         # auch wenn in user_books noch kein Eintrag für diesen User existiert.
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT b.id, b.title, b.author, b.isbn_13, b.pages, ub.status, ub.rating, b.published_date, b.ownership,
                    b.is_series, b.series_name, b.series_number
             FROM books b
             LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
-            WHERE TRIM(b.author) = TRIM(?)
-        """, (user_id, autoren_name))
+            WHERE TRIM(b.author) = TRIM(?) AND b.household_id = {_HAUSHALT_VON}
+        """, (user_id, autoren_name, user_id))
         return cursor.fetchall()
 
 def aktualisiere_autor_in_db(autor_id, bio, birth, death, image_url=None):
@@ -755,13 +892,13 @@ def lade_aktuelle_buecher(user_id):
     """Holt alle Bücher, die der User aktuell auf dem Status 'READING' hat."""
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT b.id, b.title, b.pages
             FROM books b
             JOIN user_books ub ON b.id = ub.book_id
-            WHERE ub.user_id = ? AND ub.status = 'READING'
+            WHERE ub.user_id = ? AND ub.status = 'READING' AND b.household_id = {_HAUSHALT_VON}
             ORDER BY b.title ASC
-        """, (user_id,))
+        """, (user_id, user_id))
         return cursor.fetchall()
 
 # =========================================================================
@@ -1136,7 +1273,97 @@ def lade_alle_user():
         cursor = conn.cursor()
         cursor.execute("SELECT id, name FROM users ORDER BY id ASC;")
         return cursor.fetchall()
-    
+
+
+# =========================================================================
+# HAUSHALTE
+# =========================================================================
+# Ein Haushalt ist eine eigene Bücherei: Bücher und Standorte gehören einem Haushalt,
+# jeder Nutzer genau einem. Bewusst ohne Rechteverwaltung – wer die App nutzt, darf
+# Haushalte anlegen und Personen zuordnen (Vertrauensmodell: Erwachsene im Heimnetz).
+
+def haushalt_von(user_id):
+    """ID des Haushalts, zu dem der Nutzer gehört (None bei unbekanntem Nutzer)."""
+    with get_connection() as conn:
+        row = conn.execute("SELECT household_id FROM users WHERE id = ?", (user_id,)).fetchone()
+        return row[0] if row else None
+
+
+def lade_haushalte():
+    """Alle Haushalte mit Anzahl Personen und Bücher, nach Name sortiert."""
+    with get_connection() as conn:
+        return [dict(r) for r in conn.execute("""
+            SELECT h.id, h.name,
+                   (SELECT COUNT(*) FROM users u WHERE u.household_id = h.id) AS personen,
+                   (SELECT COUNT(*) FROM books b WHERE b.household_id = h.id) AS buecher
+            FROM households h
+            ORDER BY LOWER(h.name)
+        """).fetchall()]
+
+
+def lade_user_mit_haushalt():
+    """Alle Nutzer mit ihrem Haushalt: [{id, name, household_id, household_name}], nach ID."""
+    with get_connection() as conn:
+        return [dict(r) for r in conn.execute("""
+            SELECT u.id, u.name, u.household_id, h.name AS household_name
+            FROM users u JOIN households h ON h.id = u.household_id
+            ORDER BY u.id
+        """).fetchall()]
+
+
+def lege_haushalt_an(name):
+    """Neuer Haushalt -> ID, oder None wenn der Name leer oder schon vergeben ist."""
+    name = (name or '').strip()
+    if not name:
+        return None
+    with get_connection() as conn:
+        try:
+            cursor = conn.execute("INSERT INTO households (name) VALUES (?)", (name,))
+            conn.commit()
+            return cursor.lastrowid
+        except sqlite3.IntegrityError:
+            return None
+
+
+def benenne_haushalt_um(household_id, name):
+    name = (name or '').strip()
+    if not name:
+        return False
+    with get_connection() as conn:
+        try:
+            geaendert = conn.execute("UPDATE households SET name = ? WHERE id = ?", (name, household_id)).rowcount
+            conn.commit()
+            return geaendert == 1
+        except sqlite3.IntegrityError:
+            return False
+
+
+def setze_haushalt_von_user(user_id, household_id):
+    """Ordnet einen Nutzer einem anderen Haushalt zu. Seine Lesedaten bleiben bei ihm."""
+    with get_connection() as conn:
+        if not conn.execute("SELECT 1 FROM households WHERE id = ?", (household_id,)).fetchone():
+            return False
+        geaendert = conn.execute("UPDATE users SET household_id = ? WHERE id = ?", (household_id, user_id)).rowcount
+        conn.commit()
+        return geaendert == 1
+
+
+def loesche_haushalt(household_id):
+    """Löscht einen Haushalt – nur wenn er leer ist (keine Personen, keine Bücher).
+    Seine Standorte werden mitgelöscht. -> True/False"""
+    with get_connection() as conn:
+        belegt = conn.execute("""
+            SELECT EXISTS(SELECT 1 FROM users WHERE household_id = ?)
+                OR EXISTS(SELECT 1 FROM books WHERE household_id = ?)
+        """, (household_id, household_id)).fetchone()[0]
+        if belegt:
+            return False
+        conn.execute("DELETE FROM locations WHERE household_id = ?", (household_id,))
+        geloescht = conn.execute("DELETE FROM households WHERE id = ?", (household_id,)).rowcount
+        conn.commit()
+        return geloescht == 1
+
+
 COVER_DIR = os.path.join('data', 'covers')
 
 COVER_MAX_BYTES = 10 * 1024 * 1024
@@ -1462,19 +1689,20 @@ def aktualisiere_buch_genres(book_id, genre_namen_liste, user_id):
 def hole_genre_verteilung_stats(user_id):
     """Holt die Anzahl der Bücher pro Genre für die Statistik-Charts.
 
-    Genres gehören einem Nutzer, Bücher allen. Deshalb KEIN Join auf user_books –
-    der hätte Bücher ausgeblendet, die ein anderer Nutzer angelegt hat.
+    Genres gehören einem Nutzer, Bücher dem ganzen Haushalt. Deshalb KEIN Join auf
+    user_books – der hätte Bücher ausgeblendet, die ein anderer Nutzer angelegt hat.
     """
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        cursor.execute(f"""
             SELECT g.name, COUNT(bg.book_id) as anzahl
             FROM genres g
             JOIN book_genres bg ON g.id = bg.genre_id
-            WHERE g.user_id = ?
+            JOIN books b ON b.id = bg.book_id
+            WHERE g.user_id = ? AND b.household_id = {_HAUSHALT_VON}
             GROUP BY g.id
             ORDER BY anzahl DESC
-        """, (user_id,))
+        """, (user_id, user_id))
         return cursor.fetchall()
         
 def hole_zufaelliges_buch_vorschlag(user_id, genre_name=None):
@@ -1510,7 +1738,9 @@ def hole_zufaelliges_buch_vorschlag(user_id, genre_name=None):
                 WHERE COALESCE(ub.status, 'UNREAD') = 'UNREAD'
                   AND b.ownership IN ('OWNED', 'BORROWED')
             """
-            
+        query += f" AND b.household_id = {_HAUSHALT_VON}"
+        params.append(user_id)
+
         cursor.execute(query, params)
         alle_buecher = cursor.fetchall()
         
@@ -1523,13 +1753,13 @@ def hole_zufaelliges_buch_vorschlag(user_id, genre_name=None):
         
         # 3. REIHEN-LOGIK: Wenn das Buch zu einer Reihe gehört, prüfen wir die Reihenfolge
         if is_series and series_name:
-            cursor.execute("""
+            cursor.execute(f"""
                 SELECT b.id, b.title, b.series_number, COALESCE(ub.status, 'UNREAD')
                 FROM books b
                 LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
-                WHERE b.series_name = ?
+                WHERE b.series_name = ? AND b.household_id = {_HAUSHALT_VON}
                 ORDER BY CAST(b.series_number AS REAL) ASC, b.series_number ASC
-            """, (user_id, series_name))
+            """, (user_id, series_name, user_id))
             reihen_buecher = cursor.fetchall()
             
             for rb in reihen_buecher:

@@ -120,6 +120,6 @@ def hole_buecher_nach_genre(user_id, genre_name):
             -- LEFT JOIN: auch Bücher zeigen, die ein anderer Nutzer angelegt hat
             LEFT JOIN user_books ub ON b.id = ub.book_id AND ub.user_id = ?
             LEFT JOIN locations l ON b.location_id = l.id
-            WHERE g.name = ?
-        """, (user_id, user_id, genre_name))
+            WHERE g.name = ? AND b.household_id = (SELECT household_id FROM users WHERE id = ?)
+        """, (user_id, user_id, genre_name, user_id))
         return cursor.fetchall()
