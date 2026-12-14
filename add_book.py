@@ -5,6 +5,7 @@ from datetime import datetime
 from nicegui import ui
 import database
 import book_api
+import scanner
 import layout
 from layout import basis_layout 
 import translations
@@ -199,6 +200,8 @@ def formular_rendern(edit_id=None, daten=None, vorlage=None):
                         if not ist_edit:
                             isbn_input = ui.input(label=t('isbn_label'), value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense')
                             search_btn = ui.button(t('search')).classes('w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white px-4 h-[40px] rounded')
+                            # Barcode scannen: ISBN eintragen und gleich online suchen
+                            scanner.scan_knopf(isbn_input, lambda: isbn_suchen()).classes('w-full sm:w-auto rounded')
                         else:
                             isbn_input = ui.input(label='ISBN 13', value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense readonly')
 

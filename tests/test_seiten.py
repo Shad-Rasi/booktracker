@@ -129,12 +129,14 @@ async def test_kalender(user: User):
     await user.should_see('ZZ Zweimal gelesen')
 
 
-def _browser_ereignis(user, typ):
-    """Simuliert ein emitEvent(typ) aus dem Browser."""
+def _browser_ereignis(user, typ, args=None):
+    """Simuliert ein emitEvent(typ, ...) aus dem Browser; args wie vom Browser: Liste von JSON-Texten.
+    typ darf auf * enden (Präfix)."""
     layout = user.client.layout
     for listener_id, listener in list(layout._event_listeners.items()):
-        if listener.type == typ:
-            user.client.handle_event({'id': layout.id, 'listener_id': listener_id, 'args': []})
+        if listener.type == typ or (typ.endswith('*') and listener.type.startswith(typ[:-1])
+                                    and not listener.type.endswith('_fehler')):
+            user.client.handle_event({'id': layout.id, 'listener_id': listener_id, 'args': [] if args is None else args})
 
 
 async def test_endlos_regal_laedt_in_bloecken(user: User):
@@ -276,6 +278,50 @@ async def test_jahresrueckblick(user: User):
     await user.should_see('Bücher wieder gelesen')
     await user.open('/recap?jahr=1999')  # ohne Daten -> neuestes Jahr mit Daten
     await user.should_see('2026')
+
+
+async def test_isbn_scan_traegt_ein_und_sucht(user: User, monkeypatch):
+    import asyncio
+    import book_api
+    gesucht = []
+
+    async def suche(isbn, reihenfolge=None):
+        gesucht.append(isbn)
+        return {'title': 'Gescanntes Buch', 'author': 'Autorin', 'cover_url': ''}
+    monkeypatch.setattr(book_api, 'hole_buch_details_kaskadierend', suche)
+
+    await user.open('/add')
+    knoepfe = [b for b in user.find(ui.button).elements if b.props.get('icon') == 'qr_code_scanner']
+    assert len(knoepfe) == 1, "Scan-Knopf neben dem ISBN-Feld"
+
+    # Öffnen startet die Kamera mit der echten Element-ID im Browser (NiceGUI 4: "ng-<id>")
+    js_befehle = []
+    monkeypatch.setattr(ui, 'run_javascript', lambda code, *a, **k: js_befehle.append(code))
+    from nicegui.testing.user_interaction import UserInteraction
+    UserInteraction(user, set(knoepfe), None).click()
+    start = [b for b in js_befehle if 'btScanStarten' in b]
+    assert len(start) == 1
+    kamera_ids = {e.html_id for e in user.client.elements.values()}
+    assert start[0].split("'")[1] in kamera_ids, "Startbefehl nennt ein vorhandenes Element"
+
+    _browser_ereignis(user, 'bt_isbn_scan_*', ['"9783161484101"'])  # falsche Prüfziffer -> ignoriert
+    await asyncio.sleep(0.1)
+    assert gesucht == []
+    _browser_ereignis(user, 'bt_isbn_scan_*', ['"9783161484100"'])
+    for _ in range(40):
+        if gesucht:
+            break
+        await asyncio.sleep(0.05)
+    assert gesucht == ['9783161484100'], "erkannte ISBN startet die Online-Suche"
+    await user.should_see('ISBN 9783161484100 erkannt')
+
+
+def test_isbn13_pruefziffer():
+    import scanner
+    assert scanner.isbn13_gueltig('9783161484100')
+    assert not scanner.isbn13_gueltig('9783161484101')
+    assert not scanner.isbn13_gueltig('4006381333931'), "EAN, aber kein Buch"
+    assert not scanner.isbn13_gueltig('978316148410')
 
 
 async def test_uebersichtsseiten_rendern(user: User):
