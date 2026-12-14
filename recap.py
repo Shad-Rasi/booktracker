@@ -204,7 +204,9 @@ def karten_rendern(d, name):
             for b_id in book_ids:
                 url = database.hole_cover_url(b_id)
                 if url != '/covers/placeholder.jpg':
-                    ui.image(url).classes(f'{groesse} aspect-[2/3] rounded shadow-lg object-cover')
+                    # Fester 2:3-Rahmen: Cover mit anderem Seitenverhältnis werden beschnitten, nicht verzerrt
+                    with ui.element('div').classes(f'{groesse} aspect-[2/3] shrink-0 rounded shadow-lg overflow-hidden bg-black/20'):
+                        ui.image(url).classes('w-full h-full').props('fit=cover')
 
     with ui.carousel(animated=True, arrows=True, navigation=True) \
             .props('swipeable control-color=white padding height=min(75vh,640px)') \
