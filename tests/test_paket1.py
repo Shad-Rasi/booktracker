@@ -32,10 +32,15 @@ def test_seiten_zaehlen_im_monat_des_lesens(db, nutzer, buch_anlegen):
     db.trage_lese_log_ein(uid, d, 60, '2025-12-28')
     db.schliesse_aktiven_zyklus_ab(uid, d, '2026-01-03')
 
-    # Vertipper: Seite 2634 bei 272 Seiten -> zählt höchstens das Buch (272), im Mai
+    # Alter Vertipper in den Daten (Seite 2634 bei 272 Seiten; heute beim Eintragen abgelehnt)
+    # -> zählt höchstens das Buch (272), im Mai
     e = buch_anlegen(uid, 'Vertipper', pages=272)
     db.trage_lese_log_ein(uid, e, 88, '2026-05-06')
-    db.trage_lese_log_ein(uid, e, 2634, '2026-05-17')
+    with db.get_connection() as conn:
+        zyklus = conn.execute("SELECT id FROM reading_cycles WHERE book_id = ?", (e,)).fetchone()['id']
+        conn.execute("INSERT INTO reading_logs (cycle_id, log_date, progress_page, pages_read) "
+                     "VALUES (?, '2026-05-17', 2634, 2546)", (zyklus,))
+        conn.commit()
     db.schliesse_aktiven_zyklus_ab(uid, e, '2026-05-17')
 
     grund = statistics.berechne_grund_statistiken(uid)
@@ -59,6 +64,20 @@ def test_seiten_zaehlen_im_monat_des_lesens(db, nutzer, buch_anlegen):
     alle = statistics.berechne_zeitliche_statistiken(grund['durchgaenge'], 'ALL', grund['lese_logs'])
     assert alle['x_achse_keys'] == ['2025', '2026']
     assert alle['werte_seiten'] == [60, 852]
+
+
+def test_seite_ueber_buchende_wird_abgelehnt(db, nutzer, buch_anlegen):
+    uid = nutzer('Tipperin')
+    b = buch_anlegen(uid, 'Kurz', pages=272)
+    erfolg, meldung = db.trage_lese_log_ein(uid, b, 2634, '2026-01-17')
+    assert not erfolg and '272' in meldung
+    with db.get_connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM reading_cycles WHERE book_id = ?", (b,)).fetchone()[0] == 0, \
+            "abgelehnter Eintrag legt keinen Durchgang an"
+    assert db.trage_lese_log_ein(uid, b, 272, '2026-01-17') == (True, 272)
+
+    ohne_seitenzahl = buch_anlegen(uid, 'Seitenzahl unbekannt', pages=0)
+    assert db.trage_lese_log_ein(uid, ohne_seitenzahl, 5000, '2026-01-17')[0], "ohne Seitenzahl keine Grenze"
 
 
 # --------------------------------------------------------------------------- Cover

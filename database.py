@@ -731,7 +731,7 @@ def lade_aktuelle_buecher(user_id):
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT b.id, b.title 
+            SELECT b.id, b.title, b.pages
             FROM books b
             JOIN user_books ub ON b.id = ub.book_id
             WHERE ub.user_id = ? AND ub.status = 'READING'
@@ -957,7 +957,14 @@ def trage_lese_log_ein(user_id, book_id, neue_seite, datum_str=None):
     """Trägt eine Lese-Etappe ein und reicht das korrekte Datum an den Zyklus weiter."""
     if not datum_str:
         datum_str = datetime.now().strftime('%Y-%m-%d')
-        
+
+    # Sicherheitsnetz für alle Eingabewege: nicht über die letzte Seite hinaus (Vertipper wie 2634
+    # statt 263). Geprüft, BEVOR ein Durchgang angelegt oder das Startdatum verändert wird.
+    with get_connection() as conn:
+        buch = conn.execute("SELECT pages FROM books WHERE id = ?", (book_id,)).fetchone()
+    if buch and buch['pages'] and neue_seite > buch['pages']:
+        return False, f"Das Buch hat nur {buch['pages']} Seiten."
+
     # --- FIX: Hier übergeben wir das datum_str an die Zyklus-Erstellung! ---
     cycle_id = hole_oder_erstelle_aktiven_zyklus(user_id, book_id, wunsch_datum=datum_str)
     alte_seite = hole_letzte_seite_aus_logs(cycle_id)
