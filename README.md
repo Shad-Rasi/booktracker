@@ -22,10 +22,15 @@ A sleek, privacy-first, self-hosted tracker for your physical book library. Keep
 - **📶 True Self-Hosted Privacy:** No tracking, no forced cloud connection. Your data stays in your local SQLite database.
 - **🔒 No Built-in Login:** Designed to run securely in your home network or behind your favorite reverse proxy (like Traefik/Authelia, Nginx, or VPN Tunnels).
 - **📚 Smart Metadata Fetching:** Type an ISBN. Booktracker automatically pulls covers and rich details from **OpenLibrary**, **isbn.de** (excellent for German books), and **Google Books**.
+- **📷 ISBN Barcode Scan:** Scan the barcode on the back of a book with your phone or webcam – the ISBN is filled in and looked up automatically (requires HTTPS, see below).
 - **⚡ PWA Ready:** Install Booktracker directly onto your smartphone's home screen. It works and feels like a native mobile app.
 - **📊 Reading Progress Tracking:** Log your daily reading stats, visualize your habits with clean charts, and track multiple reading cycles (including re-reads!).
+- **🎉 Year in Review:** A swipeable, Wrapped-style recap of your reading year – books and pages, strongest month, reading streaks, favourite author and genre, 5-star books and a cover collage.
 - **🖨️ PDF Report Export:** Generate and download beautiful PDF statistics of your reading year.
 - **🌍 Multi-Language & Multi-User:** Full English and German UI support out of the box.
+- **🏠 Households:** Run several separate libraries in one installation (e.g. for family and friends). Each household has its own books and shelves; a household can share its library so others can browse it (view only – reading status and ratings stay private).
+- **💝 Wishlist:** Collect books you want to own or borrow, see the wishes of your household and of shared households, mark books from other libraries as "borrow?", and move a bought wish straight onto your shelf.
+- **🎛️ Feature Switches:** Every user decides which parts of the app they need (authors, series, genres, statistics, calendar, quick log, book suggestion, wishlist) – turn off what you don't use.
 - **🖨️ API:** Access Booktracker-Data via an API to integrate into your smarthome smoothly.
 
 ---
@@ -134,6 +139,8 @@ Booktracker has **no login of its own**. Anyone who can reach the web interface 
 
 - **Behind a reverse proxy (Authelia, Authentik, …):** The proxy's `Remote-User` header only *pre-selects* the matching Booktracker user. The app trusts this header from every client, so **port 8080 must only be reachable through the proxy**, never directly. With Docker, do not publish the port to the outside (remove `ports:` or bind it to localhost, e.g. `"127.0.0.1:8080:8080"`) and let the proxy reach the container over a Docker network.
 - **Without a proxy:** Only run Booktracker in a trusted home network or behind a VPN.
+- **Households are not a security boundary:** They keep libraries apart for convenience. Anyone with access to the app can still switch users and change household settings – the same trust model as above.
+- **Camera / barcode scan:** Browsers only allow camera access over **HTTPS** (or on `localhost`). When you open Booktracker via `http://<IP>:8080`, the scan button is hidden and you type the ISBN instead.
 - **API:** Disabled by default. When enabled in the settings it requires `BOOKTRACKER_API_KEY`.
 
 ---
@@ -143,6 +150,7 @@ Booktracker has **no login of its own**. Anyone who can reach the web interface 
 * **Frontend/Backend:** [NiceGUI](https://nicegui.io/) (Python-based Web UI Framework)
 * **PDF Engine:** [WeasyPrint](https://weasyprint.org/) (Flawless HTML-to-PDF compilation)
 * **Database:** SQLite (Lightweight, zero-administration, deeply embedded)
+* **Barcode Scanner:** [html5-qrcode](https://github.com/mebjas/html5-qrcode) (Apache-2.0, shipped locally in `static/vendor/` – no third-party CDN)
 
 ---
 
