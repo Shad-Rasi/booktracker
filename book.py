@@ -114,7 +114,7 @@ def detailseite(b_id: int):
                         for index, url in enumerate(urls):
                             is_isbn_de = (index == 0 and isbn_13 and url.startswith("https://buch.isbn.de"))
                             rahmen_css = 'border-2 border-emerald-500 shadow-md relative' if is_isbn_de else 'border border-slate-200 dark:border-slate-700'
-                            with ui.element('div').classes(f'rounded p-1 hover:shadow-md hover:border-blue-500 cursor-pointer transition-all bg-white dark:bg-slate-900 w-full max-w-[120px] overflow-hidden {rahmen_css}'):
+                            with ui.element('div').classes(f'rounded p-1 hover:shadow-md hover:border-blue-500 cursor-pointer transition-all bg-[#fff] dark:bg-slate-900 w-full max-w-[120px] overflow-hidden {rahmen_css}'):
                                 img = ui.image(url).classes('w-full aspect-[2/3] object-cover')
                                 img.on('click', lambda e, u=url: bild_waehlen(u))
                                 
@@ -237,7 +237,7 @@ def detailseite(b_id: int):
                     @ui.refreshable
                     def infokarte_links_refresh():
                         bg_infokarte = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200'
-                        bg_zeit_box = 'bg-white border-slate-100 text-slate-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
+                        bg_zeit_box = 'bg-[#fff] border-slate-100 text-slate-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
                         text_zeit_label = 'text-emerald-600 dark:text-emerald-400'
                         text_zeit_read = 'text-blue-600 dark:text-blue-400'
 
@@ -315,8 +315,8 @@ def detailseite(b_id: int):
                     def tracking_zone_refresh():
                         current_status = seiten_status['aktueller_status']
                         bg_card_fresh = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
-                        bg_input = 'bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100'
-                        bg_log_row = 'bg-white border-slate-100 text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
+                        bg_input = 'bg-[#fff] text-slate-800 dark:bg-slate-900 dark:text-slate-100'
+                        bg_log_row = 'bg-[#fff] border-slate-100 text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
                         text_label = 'text-slate-700 dark:text-slate-200'
                         text_sub_fresh = 'text-slate-500 dark:text-slate-400'
                         
@@ -432,7 +432,7 @@ def detailseite(b_id: int):
 
                     @ui.refreshable
                     def globales_logbuch_refresh():
-                        bg_log_row = 'bg-white border-slate-100 text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
+                        bg_log_row = 'bg-[#fff] border-slate-100 text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
                         text_sub_fresh = 'text-slate-500 dark:text-slate-400'
                         alle_logs = database.lade_globales_logbuch_fuer_buch(book_id, layout.aktiver_user_id())
 

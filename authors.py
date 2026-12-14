@@ -48,7 +48,7 @@ def autoren_uebersicht():
             with ui.element('div').classes(kacheln.RASTER_KLASSEN):
                 for a_id, a_name, a_bio, a_img, a_local_img in gefilterte_autoren:
                     with ui.card().classes('p-4 cursor-pointer hover:shadow-lg transition-shadow duration-200 items-center text-center h-full flex flex-col justify-between '
-                                           'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700') \
+                                           'bg-[#fff] dark:bg-slate-800 border border-slate-200 dark:border-slate-700') \
                             .on('click', lambda _, current_id=a_id: ui.navigate.to(f'/author/{current_id}')):
                         
                         with ui.element('div').classes('flex flex-col items-center w-full'):

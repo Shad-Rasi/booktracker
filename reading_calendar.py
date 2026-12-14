@@ -35,7 +35,7 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
 
 
     bg_card = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
-    bg_tages_kachel = 'bg-white border-slate-100 dark:bg-slate-900/40 dark:border-slate-700/50'
+    bg_tages_kachel = 'bg-[#fff] border-slate-100 dark:bg-slate-900/40 dark:border-slate-700/50'
     text_main = 'text-slate-800 dark:text-slate-100'
     text_sub = 'text-slate-500 dark:text-slate-400'
 

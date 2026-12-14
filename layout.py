@@ -94,7 +94,7 @@ def quick_log_modal():
     
     sprache = translations.hole_sprache()
     
-    bg_card = 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700'
+    bg_card = 'bg-[#fff] text-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700'
     text_main = 'text-slate-700 dark:text-slate-100'
     
     aktive_buecher = database.lade_aktuelle_buecher(current_user_id)
@@ -219,7 +219,7 @@ def basis_layout(titel_key: str = None):
     titel_text = translations.t(titel_key)
     ui.page_title(titel_text)
     
-    bg_modal_card = 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700'
+    bg_modal_card = 'bg-[#fff] text-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700'
     text_modal_main = 'text-slate-800 dark:text-slate-100'
 
     ui.add_head_html('''
@@ -352,7 +352,7 @@ def basis_layout(titel_key: str = None):
 
     with ui.element('div').classes('w-full mobile-nav-container').style('display: none;'):
         with ui.element('footer').classes('flex items-center justify-around px-1 pt-1 border-t shadow-lg fixed bottom-0 left-0 right-0 z-[100] footer-safe ' + 
-                                         'bg-white border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-white'):
+                                         'bg-[#fff] border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-white'):
             aktueller_pfad = ui.context.client.page.path
             
             for icon, lang_key, route in nav_items:

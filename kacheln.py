@@ -16,8 +16,10 @@ STATUS_ICON = {'READING': 'menu_book', 'READ': 'check_circle', 'ABANDONED': 'pau
 STATUS_FARBE = {'READING': 'text-amber-500', 'READ': 'text-green-500', 'ABANDONED': 'text-slate-500', 'UNREAD': 'text-slate-400'}
 STATUS_TEXT_KEY = {'READING': 'reading', 'READ': 'read', 'ABANDONED': 'abandoned', 'UNREAD': 'unread'}
 
+# Achtung: NICHT 'bg-white' verwenden. Quasar hat eine gleichnamige Klasse mit !important,
+# die jedes 'dark:bg-…' überstimmt (weiße Kacheln im Dark Mode). 'bg-[#fff]' ist gleichwertig.
 _KARTE = ('w-full h-auto p-0 overflow-hidden cursor-pointer flex flex-col relative '
-          'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 '
+          'bg-[#fff] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 '
           'hover:shadow-lg transition-shadow duration-200')
 _COVER_FLAECHE = ('relative w-full aspect-[2/3] bg-slate-200 dark:bg-slate-900 flex items-center '
                   'justify-center overflow-hidden')

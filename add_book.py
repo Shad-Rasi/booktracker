@@ -40,7 +40,7 @@ def formular_rendern(edit_id=None, daten=None):
     
     
     bg_card = 'bg-slate-50 border-slate-200 dark:bg-slate-800 dark:border-slate-700'
-    bg_sub_section = 'bg-white border-slate-200/60 dark:bg-slate-900/40 dark:border-slate-700/50'
+    bg_sub_section = 'bg-[#fff] border-slate-200/60 dark:bg-slate-900/40 dark:border-slate-700/50'
     text_main = 'text-slate-800 dark:text-slate-100'
     text_sub = 'text-slate-500 dark:text-slate-400'
     text_switch = 'text-slate-700 dark:text-slate-200'
