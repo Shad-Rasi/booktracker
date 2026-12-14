@@ -388,19 +388,24 @@ def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str =
     fw = regal.filter
 
     with basis_layout('my_shelf'):
-        with ui.row().classes('w-full justify-between items-center mb-4'):
-            ui.label(t('my_shelf')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100')
-            with ui.row().classes('items-center gap-2'):
+        with ui.row().classes('w-full justify-between items-center mb-4 no-wrap'):
+            ui.label(t('my_shelf')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100 truncate')
+            # Auf dem Handy nur Icons (Text erst ab md), damit Titel und Knöpfe in eine Zeile passen
+            with ui.row().classes('items-center gap-2 no-wrap shrink-0'):
                 # Nur sichtbar, wenn andere Haushalte ihre Bücher freigegeben haben
                 andere = database.lade_freigegebene_haushalte(layout.aktiver_user_id())
                 if andere:
-                    with ui.button(t('other_libraries'), icon='travel_explore') \
-                            .props('outline').classes('text-slate-600 dark:text-slate-300'):
-                        with ui.menu():
+                    with ui.button(icon='travel_explore').props('outline') \
+                            .classes('text-slate-600 dark:text-slate-300').tooltip(t('other_libraries')):
+                        ui.label(t('other_libraries')).classes('hidden md:inline ml-2')
+                        # fit: Menü mindestens so breit wie der Knopf
+                        with ui.menu().props('fit'):
                             for h in andere:
                                 ui.menu_item(f"{h['name']} ({h['buecher']})",
                                              on_click=lambda h=h: ui.navigate.to(f"/buecherei/{h['id']}"))
-                ui.button(t('add_book'), on_click=lambda: ui.navigate.to('/add')).classes('bg-green-600 text-white')
+                with ui.button(icon='add', on_click=lambda: ui.navigate.to('/add')) \
+                        .classes('bg-green-600 text-white').tooltip(t('add_book')):
+                    ui.label(t('add_book')).classes('hidden md:inline ml-1')
 
         with ui.card().classes('w-full p-4 bg-slate-100 dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 mb-4 flex flex-col gap-3'):
 
