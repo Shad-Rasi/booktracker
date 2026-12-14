@@ -54,7 +54,7 @@ def test_migration_behaelt_alle_lesedaten(db_stand_3):
     assert nachher == vorher, "Tabellen-Umbau darf nichts per Kaskade löschen"
 
     with db.get_connection() as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert c.execute("PRAGMA user_version").fetchone()[0] == db.MIGRATIONEN[-1][0]
         assert [r[0] for r in c.execute("SELECT name FROM households")] == ['Mein Haushalt']
         assert {r[0] for r in c.execute("SELECT DISTINCT household_id FROM books")} == {1}
         assert {r[0] for r in c.execute("SELECT DISTINCT household_id FROM users")} == {1}
@@ -146,6 +146,30 @@ def test_haushalt_loeschen_nur_wenn_leer(db, zwei_haushalte):
     assert db.loesche_haushalt(leer)
     with db.get_connection() as c:
         assert c.execute("SELECT COUNT(*) FROM locations WHERE name = 'Keller'").fetchone()[0] == 0
+
+
+def test_fremde_buecherei_nur_wenn_freigegeben(db, zwei_haushalte, buch_anlegen):
+    h = zwei_haushalte
+    assert db.lade_freigegebene_haushalte(h['anna']) == []
+    assert db.lade_fremde_buecherei(h['anna'], h['wg']) is None, "nicht freigegeben"
+
+    weg = buch_anlegen(h['ben'], 'Weggegeben')
+    with db.get_connection() as c:
+        c.execute("UPDATE books SET ownership = 'GIVEN_AWAY' WHERE id = ?", (weg,))
+        c.execute("UPDATE books SET ownership = NULL WHERE id = ?", (h['buch_ben'],))
+    db.trage_lese_log_ein(h['ben'], h['buch_ben'], 30, '2026-03-01')
+
+    assert db.setze_haushalt_freigabe(h['wg'], True)
+    assert db.lade_freigegebene_haushalte(h['anna']) == [{'id': h['wg'], 'name': 'WG', 'buecher': 1}]
+    assert db.lade_freigegebene_haushalte(h['ben']) == [], "der eigene Haushalt zählt nicht als fremd"
+    name, buecher = db.lade_fremde_buecherei(h['anna'], h['wg'])
+    assert name == 'WG'
+    assert [b['title'] for b in buecher] == ['Bens Buch'], "weggegebene Bücher fehlen, ohne Besitzangabe nicht"
+    assert not {'status', 'rating', 'location_id', 'started_at'} & set(buecher[0]), "nichts über die Bewohner"
+    assert db.lade_fremde_buecherei(h['ben'], h['wg']) is None, "eigener Haushalt: dafür gibt es das Regal"
+
+    db.setze_haushalt_freigabe(h['wg'], False)
+    assert db.lade_fremde_buecherei(h['anna'], h['wg']) is None
 
 
 def test_haushalt_namen_eindeutig(db, zwei_haushalte):

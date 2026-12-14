@@ -187,6 +187,40 @@ async def test_haushalte_in_auswahl_und_einstellungen(user: User):
     database.loesche_user_aus_db(database.get_user_id_by_name('Ben'))
 
 
+async def test_fremde_buecherei_ansehen(user: User):
+    import database
+    wg = database.lege_haushalt_an('WG')
+    database.speichere_user_in_db('Ben', wg)
+    ben = database.get_user_id_by_name('Ben')
+    database.speichere_buch_in_db(
+        None, ben, {'title': 'Bens Krimi', 'author': 'Autorin', 'isbn': '', 'pages': 100, 'special': False,
+                    'is_series': False, 'series_name': '', 'series_number': 0},
+        {'status': 'READ', 'rating': 5, 'started_at': '', 'finished_at': ''})
+    try:
+        await user.open(f'/buecherei/{wg}')
+        await user.should_see('Diese Bücherei ist nicht freigegeben.')
+        await user.open('/')
+        await user.should_not_see('Andere Büchereien')
+
+        database.setze_haushalt_freigabe(wg, True)
+        await user.open('/')
+        await user.should_see('Andere Büchereien')
+        await user.should_not_see('Bens Krimi')
+        await user.open(f'/buecherei/{wg}')
+        await user.should_see('Bücherei: WG')
+        await user.should_see('Bens Krimi')
+        await user.should_not_see('Alpha gelesen')
+        # Klick auf die Kachel (nicht nur auf ihr Titel-Label) öffnet das Info-Fenster
+        from nicegui.testing.user_interaction import UserInteraction
+        karten = {k for k in user.find(ui.card).elements
+                  if any(getattr(e, 'text', None) == 'Bens Krimi' for e in k.descendants())}
+        assert len(karten) == 1
+        UserInteraction(user, karten, None).click()
+        await user.should_see('100 Seiten')
+    finally:
+        database.loesche_user_aus_db(ben)
+
+
 async def test_uebersichtsseiten_rendern(user: User):
     for seite in ('/statistics', '/genres', '/series', '/authors', '/settings', '/add'):
         await user.open(seite)

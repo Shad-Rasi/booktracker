@@ -47,13 +47,15 @@ def reihen_text(buch):
     return None
 
 
-def buch_kachel(buch, cover_url=None, band_nummer=None, zeige_reihe=True):
+def buch_kachel(buch, cover_url=None, band_nummer=None, zeige_reihe=True, bei_klick=None, zeige_status=True):
     """Eine Buchkachel. `buch` ist ein dict oder eine Datenbankzeile mit mindestens
     id, title, author, status, rating, ownership (Reihen-Spalten optional).
 
     cover_url: schon bekannte Cover-Adresse (Regal), sonst wird sie nachgeschlagen.
     band_nummer: zeigt "#n" oben links (Reihen-Seite).
     zeige_reihe: Reihenzeile unten (auf der Reihen-Seite überflüssig).
+    bei_klick: statt zur Detailseite zu wechseln (z.B. Info-Fenster in fremden Büchereien).
+    zeige_status: Lesestatus und Bewertung anzeigen (in fremden Büchereien privat).
     """
     b_id = buch['id']
     status = _wert(buch, 'status', 'UNREAD')
@@ -64,7 +66,8 @@ def buch_kachel(buch, cover_url=None, band_nummer=None, zeige_reihe=True):
     if cover_url == _PLATZHALTER:
         cover_url = None
 
-    karte = ui.card().classes(_KARTE).on('click', lambda _: ui.navigate.to(f'/book/{b_id}'))
+    karte = ui.card().classes(_KARTE).on(
+        'click', (lambda _: bei_klick(buch)) if bei_klick else (lambda _: ui.navigate.to(f'/book/{b_id}')))
     if weggegeben:
         karte.style('border: 1px dashed #ef4444;')
     with karte:
@@ -79,13 +82,14 @@ def buch_kachel(buch, cover_url=None, band_nummer=None, zeige_reihe=True):
                 ui.label(f"#{band_nummer}").classes(
                     'absolute top-2 left-2 bg-blue-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow')
 
-            with ui.row().classes('absolute top-2 right-2 items-center gap-0.5 bg-white/90 dark:bg-slate-900/90 '
-                                  'backdrop-blur-sm px-1.5 py-0.5 rounded shadow-sm'):
-                ui.icon(STATUS_ICON.get(status, 'bookmark_border')).classes(f'text-[10px] {STATUS_FARBE.get(status, "text-slate-400")}')
-                ui.label(t(STATUS_TEXT_KEY.get(status, 'unread'))).classes(
-                    'text-[8px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider')
+            if zeige_status:
+                with ui.row().classes('absolute top-2 right-2 items-center gap-0.5 bg-white/90 dark:bg-slate-900/90 '
+                                      'backdrop-blur-sm px-1.5 py-0.5 rounded shadow-sm'):
+                    ui.icon(STATUS_ICON.get(status, 'bookmark_border')).classes(f'text-[10px] {STATUS_FARBE.get(status, "text-slate-400")}')
+                    ui.label(t(STATUS_TEXT_KEY.get(status, 'unread'))).classes(
+                        'text-[8px] font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider')
 
-            if bewertung > 0:
+            if zeige_status and bewertung > 0:
                 with ui.row().classes('absolute bottom-1.5 right-1.5 items-center gap-px bg-slate-900/70 '
                                       'backdrop-blur-sm px-1 py-0.5 rounded shadow-sm text-amber-400'):
                     for stern in range(1, 6):

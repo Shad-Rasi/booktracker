@@ -720,6 +720,8 @@ def einstellungen_seite():
                                     ui.label(h['name']).classes(f'font-bold {text_main} truncate')
                                     if h['id'] == mein_haushalt:
                                         ui.badge(t('household_yours'), color='blue').classes('text-[10px]')
+                                    if h['shared']:
+                                        ui.badge(t('household_shared_badge'), color='green').classes('text-[10px]')
                                     ui.space()
                                     ui.label(f"{h['buecher']} {t('household_books')}").classes(f'text-xs {text_sub} whitespace-nowrap')
                                     ui.button(icon='edit', on_click=lambda h=h: umbenennen_dialog(h)) \
@@ -736,6 +738,16 @@ def einstellungen_seite():
                                         with ui.element('div').classes(f'flex items-center rounded-full px-3 py-1 gap-1 shadow-sm {bg_pill}'):
                                             ui.icon('person', size='xs')
                                             ui.label(p['name']).classes('text-sm font-medium')
+
+                                # Freigeben entscheidet der Haushalt selbst -> Schalter nur beim eigenen
+                                if h['id'] == mein_haushalt:
+                                    def freigabe_umschalten(e, h=h):
+                                        database.setze_haushalt_freigabe(h['id'], e.value)
+                                        ui_log_lang(f"[Settings] Haushalt {h['name']} freigegeben: {e.value}")
+                                        neu_laden(t('household_shared_on') if e.value else t('household_shared_off'))
+                                    with ui.row().classes('w-full items-center gap-2 no-wrap'):
+                                        ui.switch(t('household_share'), value=bool(h['shared']), on_change=freigabe_umschalten)
+                                        ui.icon('info_outline', size='xs').classes(f'{text_sub}').tooltip(t('household_share_desc'))
 
                                 if andere:
                                     ui.select(options=andere, label=t('household_add_person'),
