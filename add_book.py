@@ -19,7 +19,7 @@ def buch_hinzufuegen():
 @ui.page('/edit/{book_id}')
 def buch_bearbeiten(book_id: int):
     all_books = database.lade_buecher_aus_db(layout.aktiver_user_id)
-    aktuelles_buch = next((b for b in all_books if b[0] == book_id), None)
+    aktuelles_buch = next((b for b in all_books if b['id'] == book_id), None)
     
     if not aktuelles_buch:
         with basis_layout('edit_book'):
@@ -50,33 +50,44 @@ def formular_rendern(edit_id=None, daten=None):
     text_sub = 'text-slate-400' if is_dark else 'text-slate-500'
     text_switch = 'text-slate-200' if is_dark else 'text-slate-700'
     
-    db_titel = daten[1] if daten else ""
-    db_autor = daten[2] if daten else ""
-    db_isbn = daten[3] if daten and daten[3] else ""
-    db_seiten = daten[4] if daten and daten[4] is not None else 0
-    db_status = daten[5] if daten and daten[5] else "UNREAD"
-    db_rating = daten[6] if daten and daten[6] is not None else 0
-    db_special = bool(daten[7]) if daten else False
-    db_is_series = bool(daten[8]) if daten else False
-    db_s_name = daten[9] if daten else ""
-    db_s_num = daten[10] if daten and daten[10] is not None else 0
-    db_start = daten[11] if daten else ""
-    db_end = daten[12] if daten else ""
-    db_subtitle = daten[13] if daten else ""
-    db_translator = daten[14] if daten else ""
-    db_narrator = daten[15] if daten else ""
-    db_illustrator = daten[16] if daten else ""
-    db_editor = daten[17] if daten else ""
-    db_isbn_10 = daten[18] if daten else ""
-    db_publisher = daten[19] if daten else ""
-    db_published_date = daten[20] if daten else ""
-    db_language = daten[21] if daten else "de"
-    db_description = daten[22] if daten else ""
-    
-    db_format = daten[23] if daten and daten[23] else "PHYSICAL"
-    db_ownership = daten[24] if daten and daten[24] else "OWNED"
-    db_quantity = daten[25] if daten and daten[25] is not None else 1
-    db_location_id = daten[26] if daten else None
+    def feld(spalte, standard="", leer_ersetzen=False, none_ersetzen=False):
+        """Wert aus der Buchzeile; ohne Buch (Neuanlage) der Standardwert.
+        leer_ersetzen: leere Werte ('' / 0 / None) durch den Standard ersetzen.
+        none_ersetzen: nur None durch den Standard ersetzen (0 bleibt 0)."""
+        if not daten:
+            return standard
+        wert = daten[spalte]
+        if (leer_ersetzen and not wert) or (none_ersetzen and wert is None):
+            return standard
+        return wert
+
+    db_titel = feld('title')
+    db_autor = feld('author')
+    db_isbn = feld('isbn_13', "", leer_ersetzen=True)
+    db_seiten = feld('pages', 0, none_ersetzen=True)
+    db_status = feld('status', "UNREAD", leer_ersetzen=True)
+    db_rating = feld('rating', 0, none_ersetzen=True)
+    db_special = bool(feld('special', False))
+    db_is_series = bool(feld('is_series', False))
+    db_s_name = feld('series_name')
+    db_s_num = feld('series_number', 0, none_ersetzen=True)
+    db_start = feld('started_at')
+    db_end = feld('finished_at')
+    db_subtitle = feld('subtitle')
+    db_translator = feld('translator')
+    db_narrator = feld('narrator')
+    db_illustrator = feld('illustrator')
+    db_editor = feld('editor')
+    db_isbn_10 = feld('isbn_10')
+    db_publisher = feld('publisher')
+    db_published_date = feld('published_date')
+    db_language = feld('language', "de")
+    db_description = feld('description')
+
+    db_format = feld('format', "PHYSICAL", leer_ersetzen=True)
+    db_ownership = feld('ownership', "OWNED", leer_ersetzen=True)
+    db_quantity = feld('quantity', 1, none_ersetzen=True)
+    db_location_id = feld('location_id', None)
 
     genre_checkboxes = {}
 
@@ -150,7 +161,7 @@ def formular_rendern(edit_id=None, daten=None):
             ziel_id = database.speichere_buch_in_db(edit_id, layout.aktiver_user_id, book_data, user_data)
         except database.BuchExistiertBereits as ex:
             vorhandenes = database.hole_buch_durch_isbn(book_data['isbn'])
-            duplikat_dialog_zeigen(ex.book_id, vorhandenes[1] if vorhandenes else title)
+            duplikat_dialog_zeigen(ex.book_id, vorhandenes['title'] if vorhandenes else title)
             return
 
         aktive_book_id = edit_id if ist_edit else ziel_id
@@ -245,7 +256,7 @@ def formular_rendern(edit_id=None, daten=None):
                 with ui.row().classes(f'w-full items-center gap-3 mt-1 p-3 rounded-lg border flex-wrap {bg_sub_section}'):
                     series_checkbox = ui.checkbox(t('series'), value=db_is_series).classes(f'w-full sm:w-auto {text_switch}')
                     
-                    existierende_reihen = sorted(list({b[9].strip() for b in database.lade_buecher_aus_db(layout.aktiver_user_id) if b[8] and b[9] and b[9].strip()}))
+                    existierende_reihen = sorted(list({b['series_name'].strip() for b in database.lade_buecher_aus_db(layout.aktiver_user_id) if b['is_series'] and b['series_name'] and b['series_name'].strip()}))
                     reihenname_input = ui.select(
                         options=existierende_reihen, 
                         value=db_s_name.strip() if db_s_name else None, 
@@ -274,7 +285,7 @@ def formular_rendern(edit_id=None, daten=None):
 
                 # Status, Rating, Daten
                 with ui.row().classes('w-full items-center gap-3 flex-wrap'):
-                    status_options = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read')}
+                    status_options = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
                     status_input = ui.select(options=status_options, value=db_status, label=t('status')).classes('flex-1 min-w-[140px] sm:w-44 dark:bg-slate-900').props(f'outlined dense {select_prop}')
                     
                     rating_options = {i: (t('none') if i == 0 else f'{i} {t("stars" if i > 1 else "star")}') for i in range(6)}
@@ -306,7 +317,7 @@ def formular_rendern(edit_id=None, daten=None):
         # Schon VOR der Online-Suche prüfen, ob das Buch bereits im Regal steht
         vorhandenes = database.hole_buch_durch_isbn(isbn_wert)
         if vorhandenes:
-            duplikat_dialog_zeigen(vorhandenes[0], vorhandenes[1])
+            duplikat_dialog_zeigen(vorhandenes['id'], vorhandenes['title'])
             return
 
         ui.notify(t('import_preparing'), type='info')

@@ -64,34 +64,22 @@ async def get_stats(api_key: str = Security(get_api_key)):
     # 2. Schleife über jeden User, um den "Userteil" zu berechnen
     for u_id, u_name in user_liste:
         rows = database.lade_buecher_aus_db(u_id)
-        
+
         reading_books = []
-        read_books_count = 0
         last_finished_book = "Keines"
-        beendete_buecher = []
 
         for r in rows:
-            titel = r[1]
-            status_wert = r[5]
-            finished_at = r[12] # Index 12 aus deiner SQL-Query
-            
             # Für die globale Zählung merken
-            gesamt_buecher_set.add(r[0])
-            
-            if status_wert == 'READING':
-                reading_books.append(titel)
-            elif status_wert == 'READ':
-                read_books_count += 1
-                # Wir merken uns Titel und das echte Beendigungsdatum
-                beendete_buecher.append({
-                    "titel": titel,
-                    "datum": finished_at if finished_at else "0000-00-00"
-                })
+            gesamt_buecher_set.add(r['id'])
+            if r['status'] == 'READING':
+                reading_books.append(r['title'])
 
-        # Jetzt sortieren wir die Liste nach dem Datum (ältestes zuerst, neuestes ganz hinten)
-        if beendete_buecher:
-            beendete_buecher.sort(key=lambda x: x["datum"])
-            last_finished_book = beendete_buecher[-1]["titel"]
+        # Gelesen = abgeschlossene Durchgänge (zweimal gelesen zählt doppelt), sortiert nach Enddatum
+        beendete = database.lade_durchgaenge_fuer_user(u_id, nur_gelesen=True)
+        read_books_count = len(beendete)
+        if beendete:
+            beendete.sort(key=lambda d: d['finished_at'] or "0000-00-00")
+            last_finished_book = beendete[-1]['title']
 
         # Den Userteil für diesen spezifischen User befüllen
         user_daten[u_name.lower()] = {

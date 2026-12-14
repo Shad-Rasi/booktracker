@@ -36,12 +36,11 @@ def berechne_grund_statistiken(user_id):
     }
 
     for b in buecher:
-        status = b[5] or 'UNREAD'
-        pages = b[4] or 0
-        rating = b[6] or 0
-        fmt = b[23] or 'PHYSICAL'
-        ownership = b[24] or 'OWNED'
-        finished_at = b[12]
+        status = b['status'] or 'UNREAD'
+        pages = b['pages'] or 0
+        rating = b['rating'] or 0
+        fmt = b['format'] or 'PHYSICAL'
+        ownership = b['ownership'] or 'OWNED'
 
         format_counts[fmt] += 1
         status_counts[status] += 1
@@ -58,13 +57,12 @@ def berechne_grund_statistiken(user_id):
         else:
             seiten_klassen["pages_unknown"] += 1
 
-        if status == 'READ' and finished_at:
-            try:
-                jahr = finished_at.split('-')[0]
-                if len(jahr) == 4 and jahr.isdigit():
-                    verfuegbare_jahre.add(jahr)
-            except:
-                pass
+    # Gelesene Bücher kommen aus den Durchgängen: zweimal gelesen = zweimal gezählt
+    durchgaenge = database.lade_durchgaenge_fuer_user(user_id, nur_gelesen=True)
+    for d in durchgaenge:
+        jahr = (d['finished_at'] or '')[:4]
+        if len(jahr) == 4 and jahr.isdigit():
+            verfuegbare_jahre.add(jahr)
 
     jahres_liste = ['ALL'] + sorted(list(verfuegbare_jahre), reverse=True)
 
@@ -78,12 +76,16 @@ def berechne_grund_statistiken(user_id):
         'sterne_keys': [f"{k} ⭐" for k in sterne_counts.keys()],
         'sterne_values': list(sterne_counts.values()),
         'jahres_liste': jahres_liste,
-        'rohe_buecher': buecher
+        'rohe_buecher': buecher,
+        'durchgaenge': durchgaenge
     }
 
 
-def berechne_zeitliche_statistiken(buecher, ziel_jahr):
-    """Berechnet dynamisch die persönlichen Daten – gesplittet nach Jahr oder ALL."""
+def berechne_zeitliche_statistiken(durchgaenge, ziel_jahr):
+    """Berechnet dynamisch die persönlichen Daten – gesplittet nach Jahr oder ALL.
+
+    durchgaenge: abgeschlossene Durchgänge aus database.lade_durchgaenge_fuer_user(nur_gelesen=True).
+    """
     total_pages_read = 0
     buecher_gelesen_count = 0
     
@@ -93,12 +95,11 @@ def berechne_zeitliche_statistiken(buecher, ziel_jahr):
     jahres_seiten = Counter()
     jahres_buecher = Counter()
 
-    for b in buecher:
-        status = b[5] or 'UNREAD'
-        pages = b[4] or 0
-        finished_at = b[12]
+    for d in durchgaenge:
+        pages = d['pages'] or 0
+        finished_at = d['finished_at']
 
-        if status == 'READ' and finished_at:
+        if finished_at:
             try:
                 jahr = finished_at.split('-')[0]
                 monat = finished_at.split('-')[1]
@@ -222,7 +223,7 @@ def statistik_seite():
             def personal_stats_container():
                 jahr_filter = auswahl_jahr.value
                 chart_typ = auswahl_chart_typ.value
-                p_stats = berechne_zeitliche_statistiken(global_stats['rohe_buecher'], jahr_filter)
+                p_stats = berechne_zeitliche_statistiken(global_stats['durchgaenge'], jahr_filter)
 
                 # KPI Karten
                 with ui.element('div').classes('w-full grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6'):
@@ -395,8 +396,8 @@ def statistik_seite():
                         with ui.column().classes('w-full h-full items-center justify-center'):
                             ui.label(t('no_genres_hint')).classes('text-xs italic text-slate-400 text-center')
                     else:
-                        genre_labels = [row[0] for row in genre_daten]
-                        genre_werte = [row[1] for row in genre_daten]
+                        genre_labels = [row['name'] for row in genre_daten]
+                        genre_werte = [row['anzahl'] for row in genre_daten]
                         
                         ui.echart({
                             'backgroundColor': 'transparent',

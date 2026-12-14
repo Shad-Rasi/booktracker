@@ -130,8 +130,8 @@ def quick_log_modal():
                 cursor = conn.cursor()
                 cursor.execute("SELECT title, pages FROM books WHERE id = ?", (b_id,))
                 row = cursor.fetchone()
-                book_title = row[0] if row and row[0] else "Unbekanntes Buch"
-                max_pages = row[1] if row and row[1] else 0
+                book_title = row['title'] if row and row['title'] else "Unbekanntes Buch"
+                max_pages = row['pages'] if row and row['pages'] else 0
 
             erfolg, meldung = database.trage_lese_log_ein(current_user_id, b_id, int(neue_seite), gewaehltes_datum)
             
@@ -141,12 +141,6 @@ def quick_log_modal():
                 
                 if max_pages > 0 and int(neue_seite) >= max_pages:
                     database.schliesse_aktiven_zyklus_ab(current_user_id, b_id, end_datum=gewaehltes_datum)
-                    with database.get_connection() as conn:
-                        cursor = conn.cursor()
-                        cursor.execute("UPDATE user_books SET status = 'READ' WHERE user_id = ? AND book_id = ?", (current_user_id, b_id))
-                        conn.commit()
-                    
-                    
                     ui.notify(f"{t('book_finished')} 🎉", type='positive')
                     ui_log_lang('log_book_finished', title=book_title)
 

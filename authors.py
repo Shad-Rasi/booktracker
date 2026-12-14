@@ -47,7 +47,7 @@ def autoren_uebersicht():
             text_author = 'text-slate-100' if is_dark_fresh else 'text-slate-700'
             
             suchbegriff = suchfeld.value.strip().lower() if suchfeld.value else ""
-            gefilterte_autoren = [a for a in alle_autoren if suchbegriff in a[1].lower()]
+            gefilterte_autoren = [a for a in alle_autoren if suchbegriff in a['name'].lower()]
             
             if not gefilterte_autoren:
                 with ui.element('div').classes('w-full p-8 text-center text-slate-400 dark:text-slate-500 italic'):
@@ -79,7 +79,7 @@ def autor_detailseite(author_id: int):
     is_dark = user_ui['dark_mode']
     
     autor_details = database.lade_autor_details(author_id)
-    autor_name = autor_details[1] if autor_details else "Unbekannter Autor"
+    autor_name = autor_details['name'] if autor_details else "Unbekannter Autor"
     
     # REPARIERT: Übergibt dem Layout den echten Autorennamen als Titel. Da dieser Name kein Key 
     # in der translations.py ist, schreibt das Layout ihn stur als Text oben in den Browsertab!
@@ -88,9 +88,9 @@ def autor_detailseite(author_id: int):
         ui.button(t('back_to_authors'), icon='arrow_back', on_click=lambda: ui.navigate.to('/authors')) \
             .props('flat dense').classes('text-slate-500 dark:text-slate-400 mb-4')
 
-        autor_name_fuer_buecher = autor_details[1] if autor_details else ""
+        autor_name_fuer_buecher = autor_details['name'] if autor_details else ""
         buecher = database.lade_buecher_von_autor(layout.aktiver_user_id, autor_name_fuer_buecher)
-        autoren_isbns = [b[3] for b in buecher if b[3] and str(b[3]).strip()]
+        autoren_isbns = [b['isbn_13'] for b in buecher if b['isbn_13'] and str(b['isbn_13']).strip()]
 
         def formatiere_lebensdatum(datum_str, sprache):
             if not datum_str:
@@ -104,7 +104,7 @@ def autor_detailseite(author_id: int):
                 return datum_str
 
         def hole_sortier_datum(b):
-            d_str = b[7]
+            d_str = b['published_date']
             if not d_str:
                 return "0000-00-00"
             return str(d_str).strip()

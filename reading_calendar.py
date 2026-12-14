@@ -69,8 +69,8 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
             else:
                 with ui.column().classes('w-full gap-2 max-h-60 overflow-y-auto overflow-x-hidden no-wrap'):
                     for log in tages_logs:
-                        # REPARIERT: Holt rl.progress_page als log[5] ab
-                        l_date, b_title, p_read, c_id, p_page = log[0], log[1], log[2], log[4], log[5]
+                        l_date, b_title, p_read = log['log_date'], log['title'], log['pages_read']
+                        c_id, p_page = log['cycle_id'], log['progress_page']
 
                         with ui.row().classes('w-full justify-between items-center bg-slate-100/10 p-2 rounded gap-2 no-wrap'):
                             with ui.element('div').classes('flex flex-col truncate w-3/4'):
@@ -141,7 +141,7 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
                             ui.element('div').classes('w-full h-full bg-slate-100/30 dark:bg-slate-800/10 rounded-lg border border-dashed border-slate-200/30 dark:border-slate-700/20')
                         else:
                             datum_str = f"{jahr}-{monat:02d}-{tag:02d}"
-                            tages_logs = [log for log in raw_logs if log[0] == datum_str]
+                            tages_logs = [log for log in raw_logs if log['log_date'] == datum_str]
 
                             with ui.element('div').classes(f'w-full h-full p-1 flex flex-col justify-between rounded-lg border shadow-xs relative overflow-hidden group cursor-pointer transition-colors hover:bg-slate-100/50 dark:hover:bg-slate-800/40 {bg_tages_kachel}') \
                                     .on('click', lambda _, d_str=datum_str, logs=tages_logs: zeige_tages_details(d_str, logs)):
@@ -151,7 +151,7 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
                                 if tages_logs:
                                     with ui.row().classes('w-full justify-start gap-1 px-1 absolute bottom-1 left-0 right-0 no-wrap overflow-x-auto overflow-y-hidden invisible-scrollbar z-20 pointer-events-none'):
                                         for log in tages_logs:
-                                            b_title, p_read, b_id = log[1], log[2], log[3]
+                                            b_title, p_read, b_id = log['title'], log['pages_read'], log['book_id']
                                             cover_url = database.hole_cover_url(b_id)
 
                                             with ui.element('div').classes('w-8 h-11 sm:w-14 sm:h-20 bg-slate-200 dark:bg-slate-900 rounded shadow-sm overflow-hidden hover:scale-105 transition-transform flex-shrink-0 pointer-events-auto') \
@@ -164,15 +164,16 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
 
         # --- TIMELINE-ANSICHT ---
         elif mod == 'TIMELINE':
-            alle_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id)
+            # Ein Balken pro Durchgang (ein zweimal gelesenes Buch erscheint zweimal)
+            alle_durchgaenge = database.lade_durchgaenge_fuer_user(layout.aktiver_user_id)
             zeitraeume_dieses_jahr = []
 
             start_des_jahres = datetime(jahr, 1, 1)
             ende_des_jahres = datetime(jahr, 12, 31)
             tage_im_jahr = 366 if calendar.isleap(jahr) else 365
 
-            for b in alle_buecher:
-                b_id, b_title, start_str, end_str = b[0], b[1], b[11], b[12]
+            for d in alle_durchgaenge:
+                b_id, b_title, start_str, end_str = d['book_id'], d['title'], d['started_at'], d['finished_at']
                 if start_str:
                     try:
                         s_dt = datetime.strptime(start_str, '%Y-%m-%d')
