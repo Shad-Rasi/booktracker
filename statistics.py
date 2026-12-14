@@ -140,16 +140,15 @@ def berechne_zeitliche_statistiken(durchgaenge, ziel_jahr):
 @ui.page('/statistics')
 def statistik_seite():
     user_ui = database.lade_user_settings(layout.aktiver_user_id())
+    # Diagramme (ECharts) kennen keine Tailwind-Klassen: ihre Farben kommen weiter aus Python
     is_dark = user_ui['dark_mode']
-    
+
     axis_text_color = '#f8fafc' if is_dark else '#334155'
     grid_line_color = '#334155' if is_dark else '#e2e8f0'
-    dark_prop = 'dark popup-content-class="dark"' if is_dark else ''
     
-    bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark else 'bg-slate-50 border-slate-200 text-slate-700'
-    bg_kpi_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark else 'bg-slate-50 border-slate-200 text-slate-700'
-    text_kpi_num = 'text-slate-100' if is_dark else 'text-slate-700'
-    style_modal = 'background-color: #1e293b; color: #f8fafc;' if is_dark else ''
+    bg_card = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
+    bg_kpi_card = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
+    text_kpi_num = 'text-slate-700 dark:text-slate-100'
 
     with basis_layout('stats_title'):
         # OPTIMIERT: Padding-Wrapper für Mobile gegen Display-Anklatschen
@@ -169,14 +168,14 @@ def statistik_seite():
             if aktuelles_jahr not in global_stats['jahres_liste']:
                 global_stats['jahres_liste'].insert(1, aktuelles_jahr)
 
-            with ui.dialog() as share_modal, ui.card().classes('p-6 w-full max-w-sm').style(style_modal):
+            with ui.dialog() as share_modal, ui.card().classes('p-6 w-full max-w-sm dark:bg-slate-800 dark:text-slate-50'):
                 ui.label(t('share_report_title')).classes('text-lg font-bold mb-4')
                 ui.label(t('share_report_desc')).classes('mb-4 text-sm')
                 
                 modal_jahr = ui.select(
                     options={j: (t('all_years') if j == 'ALL' else j) for j in global_stats['jahres_liste']},
                     value=aktuelles_jahr
-                ).classes('w-full mb-4').props(dark_prop)
+                ).classes('w-full mb-4')
 
                 ui.button(t('share_report_btn_export'), icon='picture_as_pdf', 
                           on_click=lambda: starte_export(modal_jahr.value)).classes('w-full bg-indigo-600')
@@ -210,14 +209,14 @@ def statistik_seite():
                         value='bar',
                         on_change=lambda: personal_stats_container.refresh()
                     ).classes('flex-1 sm:w-40 px-1 text-sm') \
-                     .props(f'dense outlined {dark_prop}')
+                     .props('dense outlined')
 
                     auswahl_jahr = ui.select(
                         options={j: (t('all_years') if j == 'ALL' else j) for j in global_stats['jahres_liste']},
                         value=aktuelles_jahr,  
                         on_change=lambda: personal_stats_container.refresh()
                     ).classes('flex-1 sm:w-36 px-1 text-sm') \
-                     .props(f'dense outlined {dark_prop}')
+                     .props('dense outlined')
 
             @ui.refreshable
             def personal_stats_container():

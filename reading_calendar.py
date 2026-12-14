@@ -33,13 +33,11 @@ def kalender_ansicht(jahr: str = '', monat: str = '', modus: str = 'COVER'):
         'modus': modus if modus in ('COVER', 'TIMELINE') else 'COVER',
     }
 
-    user_ui = database.lade_user_settings(layout.aktiver_user_id())
-    is_dark = user_ui['dark_mode']
 
-    bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark else 'bg-slate-50 border-slate-200 text-slate-700'
-    bg_tages_kachel = 'bg-slate-900/40 border-slate-700/50' if is_dark else 'bg-white border-slate-100'
-    text_main = 'text-slate-100' if is_dark else 'text-slate-800'
-    text_sub = 'text-slate-400' if is_dark else 'text-slate-500'
+    bg_card = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
+    bg_tages_kachel = 'bg-white border-slate-100 dark:bg-slate-900/40 dark:border-slate-700/50'
+    text_main = 'text-slate-800 dark:text-slate-100'
+    text_sub = 'text-slate-500 dark:text-slate-400'
 
     def url_aktualisieren():
         ui.navigate.history.replace(

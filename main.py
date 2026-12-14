@@ -63,6 +63,7 @@ database.init_db()
 import book
 import add_book
 import layout
+import kacheln
 from layout import basis_layout
 import translations
 from translations import t
@@ -87,8 +88,6 @@ STANDARD_FILTER = {
     'sort': 'title_asc',
 }
 ERLAUBTE_STATUS = {'ALL', 'UNREAD', 'READING', 'READ', 'ABANDONED'}
-STATUS_ICON = {'READING': 'menu_book', 'READ': 'check_circle', 'ABANDONED': 'pause_circle', 'UNREAD': 'bookmark_border'}
-STATUS_FARBE = {'READING': 'text-amber-500', 'READ': 'text-green-500', 'ABANDONED': 'text-slate-500', 'UNREAD': 'text-slate-400'}
 ERLAUBTE_FORMATE = {'ALL', 'PHYSICAL', 'AUDIOBOOK', 'EBOOK'}
 ERLAUBTER_BESITZ = {'ALL', 'OWNED', 'BORROWED', 'LENT', 'GIVEN_AWAY'}
 ERLAUBTE_SORTIERUNG = {'title_asc', 'author_asc', 'pages_desc', 'pages_asc', 'rating_desc'}
@@ -106,7 +105,6 @@ def sortiere_buecher_logik(buecher_liste, kriterium):
 
 def formatierte_daten_holen():
     rows = database.lade_buecher_aus_db(layout.aktiver_user_id())
-    status_text_mapping = {'READING': t('reading'), 'READ': t('read'), 'UNREAD': t('unread'), 'ABANDONED': t('abandoned')}
     existierende_covers = set(os.listdir(COVER_DIR))
     genres_je_buch = database.lade_genres_aller_buecher(layout.aktiver_user_id())  # 1 Abfrage statt 1 pro Buch
 
@@ -124,12 +122,12 @@ def formatierte_daten_holen():
             'isbn_13': r['isbn_13'],
             'pages': r['pages'],
             'status': r['status'] or 'UNREAD',
-            'status_icon': STATUS_ICON.get(r['status'] or 'UNREAD', 'bookmark_border'),
-            'status_color': STATUS_FARBE.get(r['status'] or 'UNREAD', 'text-slate-400'),
-            'status_text': status_text_mapping.get(r['status'] or 'UNREAD', t('unread')),
             'rating': r['rating'] or 0,
             'special': bool(r['special']),
-            'reihen_anzeige': f"{r['series_name']} - {t('series_num')} {r['series_number']}" if r['is_series'] and r['series_name'] else None,
+            'is_series': r['is_series'],
+            'series_name': r['series_name'],
+            'series_number': r['series_number'],
+            'reihen_anzeige': kacheln.reihen_text(r),
             'subtitle': r['subtitle'],
             'format': r['format'] or 'PHYSICAL',
             'ownership': r['ownership'] or 'OWNED',
@@ -271,44 +269,13 @@ class RegalSeite:
         self.kachel_container.clear()
         with self.kachel_container:
             if not buecher_anzeige:
-                with ui.card().classes('w-full p-8 text-center bg-slate-50 dark:bg-slate-900 col-span-full border border-dashed border-slate-200 dark:border-slate-700'):
-                    ui.label(t('empty_shelf')).classes('text-slate-500 text-lg')
+                kacheln.leer_hinweis(t('empty_shelf'))
                 return
 
+            # Filter, Seite und Scroll-Position stehen in URL bzw. Browser – einfach navigieren genügt
             for buch in buecher_anzeige:
-                card_style = 'border: 1px dashed #ef4444;' if buch['ownership'] == 'GIVEN_AWAY' else ''
-                cover_classes = 'w-full h-full object-cover opacity-40 grayscale transition-all' if buch['ownership'] == 'GIVEN_AWAY' else 'w-full h-full object-cover transition-all'
-
-                # Filter, Seite und Scroll-Position stehen in URL bzw. Browser – einfach navigieren genügt
-                with ui.card().classes('w-full h-auto p-0 overflow-hidden hover:shadow-lg transition-shadow duration-200 cursor-pointer flex flex-col relative').style(card_style) \
-                        .on('click', lambda _, b_id=buch['id']: ui.navigate.to(f'/book/{b_id}')):
-                    with ui.element('div').classes('relative w-full aspect-[2/3] bg-slate-200 dark:bg-slate-800 flex items-center justify-center overflow-hidden border-b border-slate-100 dark:border-slate-700'):
-                        # REPARIERT: Nur rendern, wenn ein echtes Cover existiert
-                        if buch['cover_url']:
-                            ui.image(buch['cover_url']).classes(cover_classes)
-                        else:
-                            # Schickes Icon im exakt gleichen Raster, wenn kein Bild da ist
-                            ui.icon('book', size='lg').classes('text-slate-400 dark:text-slate-500')
-
-                        with ui.row().classes('absolute top-2 right-2 items-center gap-0.5 bg-white/90 backdrop-blur-sm px-1.5 py-0.5 rounded shadow-sm'):
-                            ui.icon(buch['status_icon']).classes(f'text-[10px] {buch["status_color"]}')
-                            ui.label(buch['status_text']).classes('text-[8px] font-bold text-slate-700 uppercase tracking-wider')
-
-                        if buch['rating'] > 0:
-                            with ui.row().classes('absolute bottom-1.5 right-1.5 items-center gap-px bg-slate-900/70 backdrop-blur-sm px-1 py-0.5 rounded shadow-sm text-amber-400'):
-                                for star_idx in range(1, 6):
-                                    ui.icon('star' if star_idx <= buch['rating'] else 'star_border', size='11px')
-
-                    with ui.element('div').classes('w-full h-[106px] p-2 flex flex-col justify-between border-t border-slate-100 dark:border-slate-700'):
-                        with ui.element('div').classes('flex flex-col gap-0.5'):
-                            anzeige_titel = buch['title'].split(' (')[0] if ' (' in buch['title'] and buch['title'].endswith(')') else buch['title']
-                            ui.label(anzeige_titel).classes('text-xs font-bold line-clamp-2 text-slate-800 dark:text-slate-100 leading-tight')
-                            ui.label(buch['author']).classes('text-[11px] text-slate-500 dark:text-slate-300 line-clamp-1')
-                        with ui.element('div').classes('w-full pt-1 border-t border-slate-100 dark:border-slate-700 flex flex-col justify-end min-h-[32px]'):
-                            if buch['reihen_anzeige']:
-                                ui.label(f" {buch['reihen_anzeige']}").classes('text-blue-600 dark:text-blue-400 font-medium line-clamp-1 text-[10px]')
-                            if buch['ownership'] == 'GIVEN_AWAY':
-                                ui.label(t('ownership_given_away')).classes('text-[9px] text-red-500 dark:text-red-400 font-bold tracking-wide uppercase mt-0.5')
+                # '' = kein Cover (schon beim Laden geprüft, kein erneuter Dateizugriff)
+                kacheln.buch_kachel(buch, cover_url=buch['cover_url'] or '')
 
     def paginierung_rendern(self):
         if self.paginierungs_container is None: return
@@ -367,60 +334,54 @@ def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str =
             ui.label(t('my_shelf')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100')
             ui.button(t('add_book'), on_click=lambda: ui.navigate.to('/add')).classes('bg-green-600 text-white')
 
-        user_ui = database.lade_user_settings(layout.aktiver_user_id())
-        is_dark = user_ui['dark_mode']
-        dark_prop = 'dark popup-content-class="dark"' if is_dark else ''
-
         with ui.card().classes('w-full p-4 bg-slate-100 dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 mb-4 flex flex-col gap-3'):
 
-            with ui.card().classes('w-full p-4 bg-slate-100 dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700 mb-4 flex flex-col gap-3'):
+            # --- ZEILE 1: Suchfeld + Sortierungs- & Button-Zone ---
+            # flex-col auf Mobile (Suchfeld oben, Sortier-Zeile darunter). md:flex-row auf Desktop (alles auf einer Linie)
+            with ui.row().classes('w-full items-center gap-2 flex-col md:flex-row flex-nowrap'):
 
-                # --- ZEILE 1: Suchfeld + Sortierungs- & Button-Zone ---
-                # flex-col auf Mobile (Suchfeld oben, Sortier-Zeile darunter). md:flex-row auf Desktop (alles auf einer Linie)
-                with ui.row().classes('w-full items-center gap-2 flex-col md:flex-row flex-nowrap'):
+                # Suchfeld: Volle Breite auf Mobile (w-full), flex-1 auf Desktop
+                regal.suchfeld = ui.input(placeholder=t('search'), value=fw['q']).classes('w-full md:flex-1 px-1').props('clearable icon=search outlined debounce=200')\
+                    .on_value_change(lambda: regal.filter_anwenden())
 
-                    # Suchfeld: Volle Breite auf Mobile (w-full), flex-1 auf Desktop
-                    regal.suchfeld = ui.input(placeholder=t('search'), value=fw['q']).classes('w-full md:flex-1 px-1').props(f'clearable icon=search outlined debounce=200 {"dark" if is_dark else ""}')\
-                        .on_value_change(lambda: regal.filter_anwenden())
+                # --- HIER IST DIE NEUE MOBIL-REIHE ---
+                # Hält Dropdown und Buttons auf dem Handy starr nebeneinander (w-full flex-row no-wrap).
+                # Auf dem Desktop (md:w-auto md:p-0) löst sich die Box optisch auf.
+                with ui.row().classes('w-full md:w-auto items-center gap-2 flex-row flex-nowrap px-1'):
 
-                    # --- HIER IST DIE NEUE MOBIL-REIHE ---
-                    # Hält Dropdown und Buttons auf dem Handy starr nebeneinander (w-full flex-row no-wrap).
-                    # Auf dem Desktop (md:w-auto md:p-0) löst sich die Box optisch auf.
-                    with ui.row().classes('w-full md:w-auto items-center gap-2 flex-row flex-nowrap px-1'):
+                    # Sortierung: Nimmt auf dem Handy den restlichen Platz ein (flex-1), am PC eine feste Breite (md:w-56)
+                    sort_opts = {'title_asc': '🔤 ' + t('sort_title'), 'author_asc': '✍️ ' + t('sort_author'), 'pages_desc': '📄 ' + t('sort_pages_desc'), 'pages_asc': '📄 ' + t('sort_pages_asc'), 'rating_desc': '⭐ ' + t('sort_rating')}
+                    regal.sort_filter = ui.select(options=sort_opts, value=fw['sort'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 md:w-56').props('outlined dense')
 
-                        # Sortierung: Nimmt auf dem Handy den restlichen Platz ein (flex-1), am PC eine feste Breite (md:w-56)
-                        sort_opts = {'title_asc': '🔤 ' + t('sort_title'), 'author_asc': '✍️ ' + t('sort_author'), 'pages_desc': '📄 ' + t('sort_pages_desc'), 'pages_asc': '📄 ' + t('sort_pages_asc'), 'rating_desc': '⭐ ' + t('sort_rating')}
-                        regal.sort_filter = ui.select(options=sort_opts, value=fw['sort'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 md:w-56').props(f'outlined dense {dark_prop}')
+                    # REPARIERT: Tooltip wird jetzt über t() dynamisch übersetzt
+                    regal.btn_reset = ui.button(icon='filter_alt_off', on_click=regal.alle_filter_zuruecksetzen).props('flat round color="negative"').tooltip(t('clear_filters'))
+                    regal.btn_reset.set_visibility(regal.ist_ein_filter_aktiv())
 
-                        # REPARIERT: Tooltip wird jetzt über t() dynamisch übersetzt
-                        regal.btn_reset = ui.button(icon='filter_alt_off', on_click=regal.alle_filter_zuruecksetzen).props('flat round color="negative"').tooltip(t('clear_filters'))
-                        regal.btn_reset.set_visibility(regal.ist_ein_filter_aktiv())
-
-                        # Der Zahnrad-Button für die erweiterten Filter
-                        ui.button(icon='tune', color='slate', on_click=lambda: setattr(filter_sektion, 'visible', not filter_sektion.visible)).classes('bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 shrink-0')
+                    # Der Zahnrad-Button für die erweiterten Filter
+                    ui.button(icon='tune', color='slate', on_click=lambda: setattr(filter_sektion, 'visible', not filter_sektion.visible)).classes('bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 shrink-0')
 
             # --- ZEILE 2: Die erweiterten Filter (Status, Format etc.) ---
             with ui.row().classes('w-full gap-4 p-2 bg-slate-50 dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700 transition-all flex-wrap') as filter_sektion:
                 filter_sektion.visible = any(fw[k] != 'ALL' for k in ('status', 'fmt', 'besitz', 'ort', 'genre'))
 
                 status_opts = {'ALL': '🔍 ' + t('status') + ': ' + t('none'), 'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
-                regal.status_filter = ui.select(options=status_opts, value=fw['status'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props(f'outlined dense {dark_prop}')
+                regal.status_filter = ui.select(options=status_opts, value=fw['status'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props('outlined dense')
 
                 format_opts = {'ALL': '📱 ' + t('format') + ': ' + t('none'), 'PHYSICAL': t('PHYSICAL'), 'AUDIOBOOK': t('AUDIOBOOK'), 'EBOOK': t('EBOOK')}
-                regal.format_filter = ui.select(options=format_opts, value=fw['fmt'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props(f'outlined dense {dark_prop}')
+                regal.format_filter = ui.select(options=format_opts, value=fw['fmt'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props('outlined dense')
 
                 own_opts = {'ALL': '🤝 ' + t('ownership') + ': ' + t('none'), 'OWNED': t('OWNED'), 'BORROWED': t('BORROWED'), 'LENT': t('LENT'), 'GIVEN_AWAY': t('ownership_given_away')}
-                regal.ownership_filter = ui.select(options=own_opts, value=fw['besitz'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props(f'outlined dense {dark_prop}')
+                regal.ownership_filter = ui.select(options=own_opts, value=fw['besitz'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props('outlined dense')
 
                 regale_opts = {'ALL': '📍 ' + t('location') + ': ' + t('none')}
                 for r_id, r_name in regale: regale_opts[r_id] = r_name
-                regal.location_filter = ui.select(options=regale_opts, value=fw['ort'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props(f'outlined dense {dark_prop}')
+                regal.location_filter = ui.select(options=regale_opts, value=fw['ort'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props('outlined dense')
 
                 genre_opts = {'ALL': '🏷️ ' + t('manage_genres') + ': ' + t('none')}
                 for g_id, g_name in globale_genres: genre_opts[g_name] = g_name
-                regal.genre_filter = ui.select(options=genre_opts, value=fw['genre'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props(f'outlined dense with-input {dark_prop}')
+                regal.genre_filter = ui.select(options=genre_opts, value=fw['genre'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props('outlined dense with-input')
 
-        regal.kachel_container = ui.element('div').classes('w-full grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 sm:gap-6')
+        regal.kachel_container = ui.element('div').classes(kacheln.RASTER_KLASSEN)
         regal.paginierungs_container = ui.row().classes('w-full justify-center items-center gap-2 mt-8 mb-4')
 
         # Erstes Rendern: Seite aus der URL beibehalten, URL nicht anfassen

@@ -46,10 +46,6 @@ def detailseite(b_id: int):
 
     buch_genres = database.lade_genres_eines_buches(b_id, layout.aktiver_user_id())
 
-    user_ui = database.lade_user_settings(layout.aktiver_user_id())
-    is_dark = user_ui['dark_mode']
-    dark_prop = 'dark popup-content-class="dark"' if is_dark else ''
-    dialog_prop = 'dark' if is_dark else ''
 
     # TRICK: Registrierung für die Refresh-Funktionen, damit Python sie von oben nach unten kennt
     refresh_registry = {}
@@ -83,8 +79,7 @@ def detailseite(b_id: int):
         ).props('flat dense').classes('text-slate-500 dark:text-slate-400 mb-4 ml-4 md:ml-0')
         
         # --- DIALOGE FÜR COVERSUCHE ---
-        style_dialog_card = 'background-color: #1e293b; color: #f8fafc;' if is_dark else ''
-        with ui.dialog() as search_dialog, ui.card().classes('p-6 w-full max-w-2xl flex flex-col gap-4').style(style_dialog_card):
+        with ui.dialog() as search_dialog, ui.card().classes('p-6 w-full max-w-2xl flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
             ui.label(t('book_search_cover_internet')).classes('text-lg font-bold text-slate-700 dark:text-slate-100')
             ui.label(t('book_choose_cover_live')).classes('text-xs text-slate-500 dark:text-slate-400 -mt-2')
             galerie_container = ui.element('div').classes('w-full')
@@ -125,9 +120,9 @@ def detailseite(b_id: int):
                                 
             ui.button(t('cancel'), on_click=search_dialog.close).classes('bg-slate-400 dark:bg-slate-600 text-white w-full mt-2')
 
-        with ui.dialog() as upload_dialog, ui.card().classes('p-6 w-96 flex flex-col gap-4').style(style_dialog_card):
+        with ui.dialog() as upload_dialog, ui.card().classes('p-6 w-96 flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
             ui.label(t('book_upload_change_cover')).classes('text-lg font-bold text-slate-700 dark:text-slate-100')
-            ui.upload(label=t('book_select_image_label'), auto_upload=True, on_upload=lambda e: cover_verarbeiten(e, upload_dialog)).props(f'accept=image/* max-files=1 {dialog_prop}').classes('w-full')
+            ui.upload(label=t('book_select_image_label'), auto_upload=True, on_upload=lambda e: cover_verarbeiten(e, upload_dialog)).props('accept=image/* max-files=1').classes('w-full')
             ui.button(t('cancel'), on_click=upload_dialog.close).classes('bg-slate-400 dark:bg-slate-600 text-white w-full')
 
         async def cover_verarbeiten(e, dialog):
@@ -189,10 +184,7 @@ def detailseite(b_id: int):
                                 .tooltip(t('edit_book'))
                             
                             def aktion_loeschen():
-                                user_ui_delete = database.lade_user_settings(layout.aktiver_user_id())
-                                is_dark_delete = user_ui_delete['dark_mode']
-                                style_popup = 'background-color: #1e293b; color: #f8fafc;' if is_dark_delete else ''
-                                with ui.dialog() as confirm_delete_dial, ui.card().classes('p-5 flex flex-col gap-4 w-full max-w-sm').style(style_popup):
+                                with ui.dialog() as confirm_delete_dial, ui.card().classes('p-5 flex flex-col gap-4 w-full max-w-sm dark:bg-slate-800 dark:text-slate-50'):
                                     ui.label(t('book_confirm_delete_title')).classes('text-lg font-bold text-red-500')
                                     ui.label(f"{t('book_confirm_delete_text_1')} \"{title}\" {t('book_confirm_delete_text_2')}").classes('text-sm text-slate-600 dark:text-slate-300')
                                     with ui.row().classes('w-full justify-end gap-2 mt-2'):
@@ -244,18 +236,16 @@ def detailseite(b_id: int):
 
                     @ui.refreshable
                     def infokarte_links_refresh():
-                        user_ui_links = database.lade_user_settings(layout.aktiver_user_id())
-                        is_dark_links = user_ui_links['dark_mode']
-                        bg_infokarte = 'bg-slate-800 border-slate-700 text-slate-200' if is_dark_links else 'bg-slate-50 border-slate-200 text-slate-700'
-                        bg_zeit_box = 'bg-slate-900 border-slate-700 text-slate-300' if is_dark_links else 'bg-white border-slate-100 text-slate-500'
-                        text_zeit_label = 'text-emerald-400' if is_dark_links else 'text-emerald-600'
-                        text_zeit_read = 'text-blue-400' if is_dark_links else 'text-blue-600'
+                        bg_infokarte = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200'
+                        bg_zeit_box = 'bg-white border-slate-100 text-slate-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
+                        text_zeit_label = 'text-emerald-600 dark:text-emerald-400'
+                        text_zeit_read = 'text-blue-600 dark:text-blue-400'
 
                         with ui.card().classes(f'w-full p-4 shadow-sm flex flex-col gap-2.5 text-sm {bg_infokarte}'):
                             with ui.row().classes('w-full justify-between items-center mb-1'):
                                 ui.label(t('readingstatus')).classes('text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider')
                             status_opts = {'UNREAD': t('unread'), 'READING': t('reading'), 'READ': t('read'), 'ABANDONED': t('abandoned')}
-                            ui.select(options=status_opts, value=seiten_status['aktueller_status'], on_change=lambda e: inline_speichern(neuer_status=e.value)).classes('w-full px-2 py-1 rounded bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700 text-xs mt-1').props(f'dense borderless {dark_prop}')
+                            ui.select(options=status_opts, value=seiten_status['aktueller_status'], on_change=lambda e: inline_speichern(neuer_status=e.value)).classes('w-full px-2 py-1 rounded bg-slate-100 dark:bg-slate-900 border border-slate-200/60 dark:border-slate-700 text-xs mt-1').props('dense borderless')
                             
                             with ui.row().classes('w-full justify-between items-center mb-1 mt-2'):
                                 ui.label(t('details')).classes('text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider')
@@ -324,14 +314,11 @@ def detailseite(b_id: int):
                     @ui.refreshable
                     def tracking_zone_refresh():
                         current_status = seiten_status['aktueller_status']
-                        user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
-                        is_dark_fresh = user_ui_fresh['dark_mode']
-                        dark_prop_fresh = 'dark popup-content-class="dark"' if is_dark_fresh else ''
-                        bg_card_fresh = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark_fresh else 'bg-slate-50 border-slate-200 text-slate-700'
-                        bg_input = 'bg-slate-900 text-slate-100' if is_dark_fresh else 'bg-white text-slate-800'
-                        bg_log_row = 'bg-slate-900 border-slate-700 text-slate-200' if is_dark_fresh else 'bg-white border-slate-100 text-slate-700'
-                        text_label = 'text-slate-200' if is_dark_fresh else 'text-slate-700'
-                        text_sub_fresh = 'text-slate-400' if is_dark_fresh else 'text-slate-500'
+                        bg_card_fresh = 'bg-slate-50 border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100'
+                        bg_input = 'bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100'
+                        bg_log_row = 'bg-white border-slate-100 text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
+                        text_label = 'text-slate-700 dark:text-slate-200'
+                        text_sub_fresh = 'text-slate-500 dark:text-slate-400'
                         
                         if current_status == 'READING':
                             # Nur lesen – das Anzeigen der Seite legt keinen Durchgang mehr an
@@ -346,7 +333,7 @@ def detailseite(b_id: int):
                                 ui.label(f"{t('book_current_on_page')} {letzte_seite} {t('book_of_pages')} {gesamt_seiten} ({int(prozent*100)}%)").classes(f'text-xs mb-3 {text_sub_fresh}')
                                 
                                 with ui.row().classes('w-full items-center gap-3 no-wrap mb-4'):
-                                    seiten_input = ui.number(label=t('book_input_new_page'), value=letzte_seite + 1, min=0, max=gesamt_seiten).props(f'dense outlined {dark_prop_fresh}').classes(f'w-32 {bg_input}')
+                                    seiten_input = ui.number(label=t('book_input_new_page'), value=letzte_seite + 1, min=0, max=gesamt_seiten).props('dense outlined').classes(f'w-32 {bg_input}')
                                     async def speichern_klick():
                                         if seiten_input.value is None: return
                                         neuer_stand = int(seiten_input.value)
@@ -382,7 +369,7 @@ def detailseite(b_id: int):
                                                 ui.button(icon='close', on_click=log_loeschen).props('flat round dense size=sm').classes('text-red-400 hover:text-red-600 shrink-0')
 
                         elif current_status == 'READ':
-                            card_read_bg = 'bg-slate-800 border-slate-700' if is_dark_fresh else 'bg-emerald-50/40 border-emerald-100'
+                            card_read_bg = 'bg-emerald-50/40 border-emerald-100 dark:bg-slate-800 dark:border-slate-700'
                             with ui.card().classes(f'w-full p-4 border flex flex-col gap-2 items-center text-center mb-4 {card_read_bg}'):
                                 ui.icon('auto_stories', size='md').classes('text-emerald-600 dark:text-emerald-400')
                                 ui.label(t('book_already_read_title')).classes(f'text-sm font-bold {text_label}')
@@ -424,7 +411,7 @@ def detailseite(b_id: int):
                                                         ui.icon('star', size='xs')
                                                         ui.label(str(r_cycle)).classes('font-bold')
                                                 async def zyklus_loeschen(target_id=cyc_id):
-                                                    with ui.dialog() as confirm_dial, ui.card().classes(f'p-4 {bg_card_fresh}').props(f'{dark_prop_fresh}'):
+                                                    with ui.dialog() as confirm_dial, ui.card().classes(f'p-4 {bg_card_fresh}'):
                                                         ui.label(t('book_confirm_cycle_delete')).classes('text-sm mb-4')
                                                         with ui.row().classes('w-full justify-end gap-2'):
                                                             ui.button(t('cancel'), on_click=confirm_dial.close).props('flat').classes('text-slate-500')
@@ -445,10 +432,8 @@ def detailseite(b_id: int):
 
                     @ui.refreshable
                     def globales_logbuch_refresh():
-                        user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
-                        is_dark_fresh = user_ui_fresh['dark_mode']
-                        bg_log_row = 'bg-slate-900 border-slate-700 text-slate-200' if is_dark_fresh else 'bg-white border-slate-100 text-slate-700'
-                        text_sub_fresh = 'text-slate-400' if is_dark_fresh else 'text-slate-500'
+                        bg_log_row = 'bg-white border-slate-100 text-slate-700 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'
+                        text_sub_fresh = 'text-slate-500 dark:text-slate-400'
                         alle_logs = database.lade_globales_logbuch_fuer_buch(book_id, layout.aktiver_user_id())
 
                         with ui.expansion(t('book_view_logbook'), icon='auto_stories').classes('w-full border rounded-lg bg-slate-100/30 dark:bg-slate-900/10 dark:border-slate-700/50 mt-4'):

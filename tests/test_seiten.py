@@ -134,6 +134,33 @@ async def test_uebersichtsseiten_rendern(user: User):
         await user.open(seite)
 
 
+async def test_gemeinsame_buchkachel_auf_allen_seiten(user: User):
+    """Regal, Reihe, Genre und Autor zeigen dieselbe Kachel (Titel, Status, Bandnummer)."""
+    import database
+    band = database.speichere_buch_in_db(
+        None, 1, {'title': 'Reihenband (Sonderedition)', 'author': 'Kachel Autorin', 'isbn': '', 'pages': 100,
+                  'special': False, 'is_series': True, 'series_name': 'Testreihe', 'series_number': 3},
+        {'status': 'READING', 'rating': 4, 'started_at': '', 'finished_at': ''})
+    database.speichere_genre_in_db(1, 'Testgenre')
+    database.aktualisiere_buch_genres(band, ['Testgenre'], 1)
+    autor_id = database.hole_autoren_id_durch_name(1, 'Kachel Autorin')
+
+    await user.open('/')
+    await user.should_see('Reihenband')                 # Klammerzusatz ausgeblendet
+    await user.should_see('Testreihe - ')              # Reihenzeile im Regal
+    await user.open('/series')
+    await user.should_see('Testreihe')
+    await user.open('/series/Testreihe')
+    await user.should_see('#3')
+    await user.should_not_see('Testreihe - ')          # auf der Reihen-Seite überflüssig
+    await user.open('/genres')
+    await user.should_see('Testgenre')
+    await user.open('/genres/Testgenre')
+    await user.should_see('Reihenband')
+    await user.open(f'/author/{autor_id}')
+    await user.should_see('Reihenband')
+
+
 # --------------------------------------------------------------------------- Export & API
 
 async def test_pdf_export_im_speicher(user: User):

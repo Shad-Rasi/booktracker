@@ -4,6 +4,7 @@ from datetime import datetime
 from nicegui import ui
 import database
 import layout
+import kacheln
 from layout import basis_layout
 import translations
 from translations import t
@@ -12,9 +13,6 @@ from logger import ui_log_lang
 
 @ui.page('/authors')
 def autoren_uebersicht():
-    user_ui = database.lade_user_settings(layout.aktiver_user_id())
-    is_dark = user_ui['dark_mode']
-    
     # REPARIERT: Nutzt jetzt den eindeutigen Key 'authors_title' für den Tab ("Autoren & Schriftsteller")
     with basis_layout('authors_title'):
         ui.label(t('authors_title')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100 mb-2')
@@ -35,28 +33,22 @@ def autoren_uebersicht():
                     placeholder=t('search'), 
                     on_change=lambda: autoren_raster_refresh.refresh()
                 ).classes('flex-1 px-3 text-slate-800 dark:text-slate-100') \
-                 .props(f'clearable icon=search outlined {"dark" if is_dark else ""}')
+                 .props('clearable icon=search outlined')
 
         # --- DYNAMISCHER KACHEL-CONTAINER ---
         @ui.refreshable
         def autoren_raster_refresh():
-            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
-            is_dark_fresh = user_ui_fresh['dark_mode']
-            
-            bg_card = 'bg-slate-800 border-slate-700 text-slate-100' if is_dark_fresh else 'bg-slate-50 border-slate-200 text-slate-700'
-            text_author = 'text-slate-100' if is_dark_fresh else 'text-slate-700'
-            
             suchbegriff = suchfeld.value.strip().lower() if suchfeld.value else ""
             gefilterte_autoren = [a for a in alle_autoren if suchbegriff in a['name'].lower()]
             
             if not gefilterte_autoren:
-                with ui.element('div').classes('w-full p-8 text-center text-slate-400 dark:text-slate-500 italic'):
-                    ui.label(t('no_search_results'))
+                kacheln.leer_hinweis(t('no_search_results'))
                 return
 
-            with ui.element('div').classes('w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6'):
+            with ui.element('div').classes(kacheln.RASTER_KLASSEN):
                 for a_id, a_name, a_bio, a_img, a_local_img in gefilterte_autoren:
-                    with ui.card().classes(f'p-4 cursor-pointer hover:shadow-md transition-shadow items-center text-center h-full flex flex-col justify-between border {bg_card}') \
+                    with ui.card().classes('p-4 cursor-pointer hover:shadow-lg transition-shadow duration-200 items-center text-center h-full flex flex-col justify-between '
+                                           'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700') \
                             .on('click', lambda _, current_id=a_id: ui.navigate.to(f'/author/{current_id}')):
                         
                         with ui.element('div').classes('flex flex-col items-center w-full'):
@@ -66,7 +58,7 @@ def autoren_uebersicht():
                                 with ui.element('div').classes('w-20 h-20 rounded-full bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-2xl font-bold mb-3 shadow-inner'):
                                     ui.label(a_name[0] if a_name else '?')
                             
-                            ui.label(a_name).classes(f'font-bold text-sm md:text-base line-clamp-2 leading-snug {text_author}')
+                            ui.label(a_name).classes('font-bold text-sm md:text-base line-clamp-2 leading-snug text-slate-700 dark:text-slate-100')
                         
                         ui.label(t('view_profile')).classes('text-[11px] text-blue-500 dark:text-blue-400 mt-3 uppercase tracking-wider font-semibold block')
 
@@ -75,9 +67,6 @@ def autoren_uebersicht():
 
 @ui.page('/author/{author_id}')
 def autor_detailseite(author_id: int):
-    user_ui = database.lade_user_settings(layout.aktiver_user_id())
-    is_dark = user_ui['dark_mode']
-    
     autor_details = database.lade_autor_details(author_id)
     autor_name = autor_details['name'] if autor_details else t('unknown_author')
     
@@ -113,15 +102,6 @@ def autor_detailseite(author_id: int):
 
         @ui.refreshable
         def profil_kopf_refresh():
-            user_ui_fresh = database.lade_user_settings(layout.aktiver_user_id())
-            is_dark_fresh = user_ui_fresh['dark_mode']
-            dark_prop_fresh = 'dark' if is_dark_fresh else ''
-            
-            bg_profile_card = 'bg-slate-800 border-slate-700 text-slate-200' if is_dark_fresh else 'bg-slate-50 border-slate-200 text-slate-700'
-            text_name = 'text-slate-100' if is_dark_fresh else 'text-slate-800'
-            text_bio = 'text-slate-300' if is_dark_fresh else 'text-slate-600'
-            style_modal = 'background-color: #1e293b; color: #f8fafc;' if is_dark_fresh else ''
-            
             autor = database.lade_autor_details(author_id)
             if not autor:
                 ui.label(t('not_found')).classes('text-red-500 font-bold text-lg')
@@ -129,7 +109,7 @@ def autor_detailseite(author_id: int):
                 
             a_id, a_name, a_bio, a_birth, a_death, a_img, a_local_img = autor
             
-            with ui.card().classes(f'w-full p-6 shadow-sm mb-6 border {bg_profile_card}'):
+            with ui.card().classes('w-full p-6 shadow-sm mb-6 border bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'):
                 with ui.row().classes('w-full items-center gap-6 no-wrap flex-col sm:flex-row'):
                     
                     if a_local_img:
@@ -140,7 +120,7 @@ def autor_detailseite(author_id: int):
                     
                     with ui.element('div').classes('flex-1 text-center sm:text-left'):
                         with ui.row().classes('w-full items-center justify-between sm:justify-start gap-2'):
-                            ui.label(a_name).classes(f'text-3xl font-black {text_name}')
+                            ui.label(a_name).classes('text-3xl font-black text-slate-800 dark:text-slate-100')
                             
                             with ui.row().classes('gap-1 items-center'):
                                 async def api_abruf_starten():
@@ -165,13 +145,13 @@ def autor_detailseite(author_id: int):
                                     .props('round flat dense').classes('text-blue-500 dark:text-blue-400')
                                 
                                 def manuelles_editieren():
-                                    with ui.dialog() as edit_dialog, ui.card().classes('w-full max-w-lg p-6 flex flex-col gap-4').style(style_modal):
+                                    with ui.dialog() as edit_dialog, ui.card().classes('w-full max-w-lg p-6 flex flex-col gap-4 dark:bg-slate-800 dark:text-slate-50'):
                                         ui.label(f'"{a_name}" {t("edit_author_title")}').classes('text-lg font-bold text-slate-700 dark:text-slate-100')
                                         
-                                        birth_input = ui.input(label=t('author_birth'), value=a_birth or '').classes('w-full').props(dark_prop_fresh)
-                                        death_input = ui.input(label=t('author_death'), value=a_death or '').classes('w-full').props(dark_prop_fresh)
-                                        img_input = ui.input(label=t('author_img_url'), value=a_img or '').classes('w-full').props(dark_prop_fresh)
-                                        bio_input = ui.textarea(label=t('author_bio'), value=a_bio or '').classes('w-full').props(f'rows=5 {dark_prop_fresh}')
+                                        birth_input = ui.input(label=t('author_birth'), value=a_birth or '').classes('w-full')
+                                        death_input = ui.input(label=t('author_death'), value=a_death or '').classes('w-full')
+                                        img_input = ui.input(label=t('author_img_url'), value=a_img or '').classes('w-full')
+                                        bio_input = ui.textarea(label=t('author_bio'), value=a_bio or '').classes('w-full').props('rows=5')
                                         
                                         async def daten_speichern():
                                             await asyncio.to_thread(
@@ -205,53 +185,13 @@ def autor_detailseite(author_id: int):
                             if f_death: lebensdaten += f"  †{f_death}"
                             ui.label(lebensdaten).classes('text-xs text-slate-400 dark:text-slate-500 font-mono mt-1')
                             
-                        ui.label(a_bio if a_bio else t('no_bio_available')).classes(f'text-sm mt-3 italic max-w-2xl block whitespace-pre-line {text_bio}')
+                        ui.label(a_bio if a_bio else t('no_bio_available')).classes('text-sm mt-3 italic max-w-2xl block whitespace-pre-line text-slate-600 dark:text-slate-300')
 
         profil_kopf_refresh()
 
         # --- BÜCHER DIESES AUTORS ---
         ui.label(t('books_by_author')).classes('text-xl font-bold text-slate-700 dark:text-slate-100 mb-4')
         
-        bg_buch_karte = 'bg-slate-800 border-slate-700' if is_dark else 'bg-white border-slate-100'
-        
-        with ui.grid().classes('w-full grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4'):
-            for b_id, b_title, b_author, b_isbn, b_pages, b_status, b_rating, b_pub_date, b_ownership in buecher:
-                
-                if b_ownership == 'GIVEN_AWAY':
-                    card_style = 'border: 1px dashed #ef4444;'
-                    cover_classes = 'w-full h-full object-cover opacity-40 grayscale transition-all'
-                else:
-                    card_style = ''
-                    cover_classes = 'w-full h-full object-cover transition-all'
-
-                with ui.card().classes(f'p-4 cursor-pointer hover:shadow-md transition-shadow border {bg_buch_karte}') \
-                        .style(card_style).on('click', lambda _, current_book_id=b_id: ui.navigate.to(f'/book/{current_book_id}')):
-                    with ui.row().classes('w-full items-center gap-3 no-wrap'):
-                        cover_pfad = database.hole_cover_url(b_id)
-                        with ui.element('div').classes('w-12 h-18 bg-slate-200 dark:bg-slate-900 rounded flex items-center justify-center text-xs text-slate-400 dark:text-slate-500 shadow-sm flex-shrink-0 overflow-hidden'):
-                            if cover_pfad != "/covers/placeholder.jpg":
-                                ui.image(cover_pfad).classes(cover_classes)
-                            else:
-                                ui.icon('book', size='sm').classes('opacity-40' if b_ownership == 'GIVEN_AWAY' else '')
-                        
-                        with ui.column().classes('overflow-hidden flex-1 gap-0.5'):
-                            ui.label(b_title).classes('font-bold text-sm text-slate-700 dark:text-slate-100 line-clamp-2 leading-tight')
-                            
-                            with ui.row().classes('items-center gap-0.5 my-0.5'):
-                                b_rating_val = b_rating if b_rating is not None else 0
-                                if b_rating_val > 0:
-                                    for star_idx in range(1, 6):
-                                        star_icon = 'star' if star_idx <= b_rating_val else 'star_border'
-                                        ui.icon(star_icon, size='14px').classes('text-amber-500')
-                                else:
-                                    ui.label(t('none')).classes('text-[11px] text-slate-400 italic')
-
-                            with ui.row().classes('w-full items-center justify-between no-wrap'):
-                                ui.label(f"{b_pages or '?'} {t('pages_short')}").classes('text-xs text-slate-400 dark:text-slate-500')
-                                
-                                if b_ownership == 'GIVEN_AWAY':
-                                    ui.label(t('ownership_given_away')).classes('text-[9px] text-red-500 dark:text-red-400 font-bold tracking-wide uppercase')
-
-                            badge_color = 'teal' if b_status == 'READ' else ('orange' if b_status == 'READING' else 'slate')
-                            sicherer_status = b_status if b_status is not None else 'UNREAD'
-                            ui.badge(t(sicherer_status.lower()), color=badge_color).classes('text-[10px] px-1.5 py-0.5 mt-1 align-self-start')
+        with ui.element('div').classes(kacheln.RASTER_KLASSEN):
+            for b in buecher:
+                kacheln.buch_kachel(b)

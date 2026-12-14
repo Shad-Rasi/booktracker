@@ -30,7 +30,7 @@ def global_vorschlag_modal_oeffnen():
         modal.open()
 
 
-def vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_modal_main, select_modal_prop):
+def vorschlag_modal_erstellen(current_user_id, bg_modal_card, text_modal_main):
     """Erstellt das Vorschlags-Modal separat, um Scope-Probleme zu vermeiden."""
     with ui.dialog().classes('w-full max-w-md') as vorschlag_modal, ui.card().classes(f'w-full p-6 gap-4 {bg_modal_card}'):
         ui.label(t('book_suggestion_title')).classes(f'text-lg font-bold {text_modal_main} mb-1')
@@ -40,7 +40,7 @@ def vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_moda
         for g_id, g_name in globale_genres:
             genre_opts[g_name] = f"🏷️ {g_name}"
             
-        genre_auswahl = ui.select(options=genre_opts, value='ALL').classes('w-full').props(f'outlined dense {select_modal_prop}')
+        genre_auswahl = ui.select(options=genre_opts, value='ALL').classes('w-full').props('outlined dense')
         ergebnis_container = ui.column().classes('w-full items-center gap-2 mt-2')
         
         def vorschlag_generieren():
@@ -55,8 +55,8 @@ def vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_moda
                 ui.label(t('book_suggestion_hint')).classes('text-xs text-slate-400 uppercase tracking-wider mt-1 w-full text-left')
                 cover_url = database.hole_cover_url(buch['id'])
                 
-                bg_card_suggestion = 'bg-slate-900 border-slate-700' if is_dark else 'bg-blue-50/40 border-blue-100'
-                text_title = 'text-slate-100' if is_dark else 'text-slate-800'
+                bg_card_suggestion = 'bg-blue-50/40 border-blue-100 dark:bg-slate-900 dark:border-slate-700'
+                text_title = 'text-slate-800 dark:text-slate-100'
                 
                 with ui.card().classes(f'w-full p-2 border flex flex-row gap-4 items-stretch cursor-pointer hover:scale-[1.01] transition-transform overflow-hidden rounded-xl {bg_card_suggestion}') \
                         .on('click', lambda b_id=buch['id']: [vorschlag_modal.close(), ui.navigate.to(f'/book/{b_id}')]):
@@ -92,13 +92,10 @@ def quick_log_modal():
     """Öffnet ein globales Dialogfenster für den schnellen Lese-Eintrag – optimiert für Querformat."""
     current_user_id = aktiver_user_id()
     
-    user_ui = database.lade_user_settings(current_user_id)
-    is_dark = user_ui['dark_mode']
     sprache = translations.hole_sprache()
     
-    bg_card = 'bg-slate-800 text-slate-100 border border-slate-700' if is_dark else 'bg-white text-slate-700'
-    text_main = 'text-slate-100' if is_dark else 'text-slate-700'
-    input_prop = 'dark' if is_dark else ''
+    bg_card = 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700'
+    text_main = 'text-slate-700 dark:text-slate-100'
     
     aktive_buecher = database.lade_aktuelle_buecher(current_user_id)
     
@@ -112,17 +109,17 @@ def quick_log_modal():
         ui.label(t('quick_log_title')).classes(f'text-lg font-bold {text_main} mb-1 shrink-0')
         
         with ui.column().classes('w-full flex flex-col gap-3'):
-            buch_select = ui.select(options=buch_optionen, label=t('select_book')).classes('w-full').props(f'outlined dense {input_prop} popup-content-class="dark"' if is_dark else 'outlined dense')
-            seiten_input = ui.number(label=t('pages_read_to'), value=None, min=1).classes('w-full').props(f'outlined dense {input_prop}')
+            buch_select = ui.select(options=buch_optionen, label=t('select_book')).classes('w-full').props('outlined dense')
+            seiten_input = ui.number(label=t('pages_read_to'), value=None, min=1).classes('w-full').props('outlined dense')
             
             heute_str = datetime.now().strftime('%Y/%m-%d').replace('-', '/')
             kalender_locale = translations.hole_kalender_locale(sprache)
             
-            with ui.input(label=t('date'), value=heute_str).classes('w-full').props(f'outlined dense {input_prop}') as datum_input:
+            with ui.input(label=t('date'), value=heute_str).classes('w-full').props('outlined dense') as datum_input:
                 with datum_input.add_slot('append'):
                     ui.icon('access_time').classes('cursor-pointer').on('click', lambda: menu.open())
                     with ui.menu() as menu:
-                        ui.date().bind_value(datum_input).props(f'first-day-of-week="1" :locale="{kalender_locale}" {"dark" if is_dark else ""}')
+                        ui.date().bind_value(datum_input).props(f'first-day-of-week="1" :locale="{kalender_locale}"')
 
         async def schnell_log_speichern():
             b_id = buch_select.value
@@ -217,15 +214,13 @@ def basis_layout(titel_key: str = None):
         setze_aktiven_user(current_user_id)
 
     user_ui = database.lade_user_settings(current_user_id)
-    is_dark = user_ui['dark_mode']
-    ui.dark_mode().value = is_dark
+    ui.dark_mode().value = user_ui['dark_mode']
 
     titel_text = translations.t(titel_key)
     ui.page_title(titel_text)
     
-    bg_modal_card = 'bg-slate-800 text-slate-100 border border-slate-700' if is_dark else 'bg-white text-slate-700'
-    text_modal_main = 'text-slate-100' if is_dark else 'text-slate-800'
-    select_modal_prop = 'dark popup-content-class="dark"' if is_dark else ''
+    bg_modal_card = 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:border dark:border-slate-700'
+    text_modal_main = 'text-slate-800 dark:text-slate-100'
 
     ui.add_head_html('''
         <style>
@@ -273,7 +268,7 @@ def basis_layout(titel_key: str = None):
 
     # Vorschlags-Modal EINMAL pro Seite erstellen; Desktop- und Mobil-Button nutzen dasselbe
     if user_ui.get('buch_vorschlag_aktiv', False):
-        vorschlag_modal_erstellen(current_user_id, is_dark, bg_modal_card, text_modal_main, select_modal_prop)
+        vorschlag_modal_erstellen(current_user_id, bg_modal_card, text_modal_main)
 
     with ui.element('div').classes('w-full desktop-nav').style('display: none;'):
         with ui.element('header').classes('w-full bg-slate-800 text-white p-4 flex flex-row justify-between items-center shadow-md z-[100] fixed top-0 left-0 right-0'):
@@ -341,7 +336,7 @@ def basis_layout(titel_key: str = None):
                     ui.run_javascript('window.location.reload()')
                 
                 ui.select(options=user_options, value=current_user_id, on_change=mobile_user_wechseln) \
-                    .props(f'outlined dense {select_modal_prop}').classes('w-full text-sm')
+                    .props('outlined dense').classes('w-full text-sm')
 
             with ui.column().classes('w-full gap-1 mt-2'):
                 ui.label(t('language')).classes('text-xs text-slate-400 uppercase tracking-wider font-semibold')
@@ -353,11 +348,11 @@ def basis_layout(titel_key: str = None):
                 ui.select(options={'de': '🇩🇪 Deutsch', 'en': '🇬🇧 English'}, 
                         value=translations.hole_sprache(), 
                         on_change=mobile_sprache_wechseln) \
-                    .props(f'outlined dense {select_modal_prop}').classes('w-full text-sm')
+                    .props('outlined dense').classes('w-full text-sm')
 
     with ui.element('div').classes('w-full mobile-nav-container').style('display: none;'):
         with ui.element('footer').classes('flex items-center justify-around px-1 pt-1 border-t shadow-lg fixed bottom-0 left-0 right-0 z-[100] footer-safe ' + 
-                                         ('bg-slate-800 border-slate-700 text-white' if is_dark else 'bg-white border-slate-200 text-slate-700')):
+                                         'bg-white border-slate-200 text-slate-700 dark:bg-slate-800 dark:border-slate-700 dark:text-white'):
             aktueller_pfad = ui.context.client.page.path
             
             for icon, lang_key, route in nav_items:
