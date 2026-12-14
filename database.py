@@ -2,6 +2,7 @@ import os
 import httpx
 import sqlite3
 import random
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -295,6 +296,23 @@ MIGRATIONEN = [
     (1, _migration_1_altbestand),
     (2, _migration_2_durchgaenge),
 ]
+
+
+def datenbank_als_bytes():
+    """Konsistente Kopie der Datenbank (SQLite-Backup-API), auch während gleichzeitig geschrieben wird."""
+    with tempfile.TemporaryDirectory() as ordner:
+        ziel = os.path.join(ordner, 'database.db')
+        quelle = sqlite3.connect(DB_PATH)
+        try:
+            kopie = sqlite3.connect(ziel)
+            try:
+                quelle.backup(kopie)
+            finally:
+                kopie.close()
+        finally:
+            quelle.close()
+        with open(ziel, 'rb') as f:
+            return f.read()
 
 
 def _sicherung_anlegen(conn, ziel_version):
@@ -1038,6 +1056,19 @@ def lade_durchgaenge_fuer_user(user_id, nur_gelesen=False):
         """, (user_id,)).fetchall()
         return [dict(r) for r in rows]
 
+def lade_lese_logs_fuer_user(user_id):
+    """Alle Lese-Einträge eines Nutzers (Datum + gelesene Seiten) – für Seiten im tatsächlichen Monat."""
+    with get_connection() as conn:
+        rows = conn.execute("""
+            SELECT rl.cycle_id, rl.log_date, rl.pages_read, b.pages AS book_pages
+            FROM reading_logs rl
+            JOIN reading_cycles rc ON rc.id = rl.cycle_id
+            JOIN books b ON b.id = rc.book_id
+            WHERE rc.user_id = ?
+            ORDER BY rl.log_date, rl.progress_page
+        """, (user_id,)).fetchall()
+        return [dict(r) for r in rows]
+
 def lade_globales_logbuch_fuer_buch(book_id, user_id):
     """Holt alle Leseprotokolle eines Buchs für das globale Logbuch."""
     with get_connection() as conn:
@@ -1076,30 +1107,65 @@ def lade_alle_user():
     
 COVER_DIR = os.path.join('data', 'covers')
 
+COVER_MAX_BYTES = 10 * 1024 * 1024
+
+
+def lade_cover_bytes(url: str):
+    """Lädt ein Cover-Bild herunter und gibt die Bytes zurück (None bei Fehler oder Nicht-Bild)."""
+    if not url:
+        return None
+    try:
+        with httpx.Client(timeout=10, follow_redirects=True) as client:
+            response = client.get(url)
+        daten = response.content
+        if response.status_code != 200 or not daten or len(daten) > COVER_MAX_BYTES:
+            return None
+        # Signatur statt Content-Type prüfen: manche Quellen liefern Bilder als octet-stream
+        ist_bild = (daten[:3] == b'\xff\xd8\xff' or daten[:8] == b'\x89PNG\r\n\x1a\n'
+                    or daten[:6] in (b'GIF87a', b'GIF89a') or (daten[:4] == b'RIFF' and daten[8:12] == b'WEBP'))
+        return daten if ist_bild else None
+    except Exception as e:
+        print(f"Fehler beim Cover-Download ({url}): {e}")
+        return None
+
+
+def speichere_cover_bytes(book_id: int, daten: bytes) -> bool:
+    """Speichert Cover-Bytes als {book_id}.jpg."""
+    if not daten:
+        return False
+    os.makedirs(COVER_DIR, exist_ok=True)
+    with open(os.path.join(COVER_DIR, f"{book_id}.jpg"), 'wb') as f:
+        f.write(daten)
+    return True
+
+
 def lade_und_speichere_cover(book_id: int, url: str) -> bool:
     """Lädt ein Bild von einer URL und speichert es lokal als {book_id}.jpg ab."""
-    if not url:
-        return False
-    try:
-        with httpx.stream("GET", url, timeout=10, follow_redirects=True) as response:
-            if response.status_code == 200:
-                os.makedirs(COVER_DIR, exist_ok=True)
-                ziel_pfad = os.path.join(COVER_DIR, f"{book_id}.jpg")
-                with open(ziel_pfad, 'wb') as f:
-                    for chunk in response.iter_bytes(1024):
-                        f.write(chunk)
-                return True
-    except Exception as e:
-        print(f"Fehler beim Cover-Download für Buch {book_id}: {e}")
-    return False
+    return speichere_cover_bytes(book_id, lade_cover_bytes(url))
+
+
+def cover_url_aus_datei(book_id, mtime_ns) -> str:
+    """Cover-Adresse mit Versionsnummer: Ändert sich die Datei, ändert sich die Adresse.
+    Dadurch darf der Browser Cover dauerhaft zwischenspeichern (siehe main.py)."""
+    return f"/covers/{book_id}.jpg?v={mtime_ns}"
+
 
 def hole_cover_url(book_id: int) -> str:
     """Gibt den URL-Pfad für das Cover zurück. Falls nicht existent, ein Platzhalter."""
-    lokaler_pfad = os.path.join(COVER_DIR, f"{book_id}.jpg")
-    if os.path.exists(lokaler_pfad):
-        return f"/covers/{book_id}.jpg"
-    # Wenn kein Cover da ist, nutzen wir ein Standard-Bild oder steuern das in der UI aus
-    return "/covers/placeholder.jpg"
+    try:
+        return cover_url_aus_datei(book_id, os.stat(os.path.join(COVER_DIR, f"{book_id}.jpg")).st_mtime_ns)
+    except OSError:
+        # Wenn kein Cover da ist, steuern das die Aufrufer in der UI aus
+        return "/covers/placeholder.jpg"
+
+
+def alle_cover_versionen() -> dict:
+    """{dateiname: mtime_ns} aller Cover – ein Verzeichnisdurchlauf statt einer Prüfung pro Buch."""
+    try:
+        with os.scandir(COVER_DIR) as eintraege:
+            return {e.name: e.stat().st_mtime_ns for e in eintraege if e.is_file()}
+    except OSError:
+        return {}
 
 def aktualisiere_buch_metadaten(book_id, metadaten):
     """

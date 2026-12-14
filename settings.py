@@ -315,33 +315,59 @@ def exportiere_buecher():
         ui.notify(f"{t('export_failed')}: {str(ex)}", type='negative')
         ui_log_lang('log_export_data_error', error=str(ex))
 
-def backup_erstellen():
+def backup_zip_bauen(fortschritt):
+    """Baut das Backup-ZIP (läuft in einem Hintergrund-Thread, blockiert den Server nicht).
+
+    fortschritt: dict, das laufend mit 'fertig' und 'gesamt' (Dateien) aktualisiert wird.
+    """
+    medien = []
+    for ordner in ('covers', 'authors'):
+        pfad = os.path.join('data', ordner)
+        if os.path.exists(pfad):
+            for root, _, files in os.walk(pfad):
+                medien.extend(os.path.join(root, f) for f in files)
+    fortschritt['gesamt'] = len(medien) + 1
+    fortschritt['fertig'] = 0
+
+    zip_buffer = BytesIO()
+    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+        if os.path.exists(database.DB_PATH):
+            zip_file.writestr(os.path.basename(database.DB_PATH), database.datenbank_als_bytes())
+        fortschritt['fertig'] = 1
+        for datei in medien:
+            arcname = os.path.join('media', os.path.relpath(datei, start='data'))
+            # Bilder sind schon komprimiert: nur speichern, nicht noch einmal packen (schneller)
+            zip_file.write(datei, arcname=arcname, compress_type=zipfile.ZIP_STORED)
+            fortschritt['fertig'] += 1
+    return zip_buffer.getvalue()
+
+
+async def backup_erstellen(knopf, status_label, balken):
+    fortschritt = {'fertig': 0, 'gesamt': 1}
+
+    def anzeigen():
+        gesamt = max(1, fortschritt['gesamt'])
+        balken.set_value(fortschritt['fertig'] / gesamt)
+        status_label.set_text(t('backup_progress').format(fertig=fortschritt['fertig'], gesamt=gesamt))
+
+    knopf.disable()
+    status_label.set_visibility(True)
+    balken.set_visibility(True)
+    anzeige_timer = ui.timer(0.2, anzeigen)
     try:
-        db_datei = str(database.DB_PATH)
-        covers_dir, autoren_dir = os.path.join('data', 'covers'), os.path.join('data', 'authors')
-        zip_buffer = BytesIO()
-        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-            if os.path.exists(db_datei):
-                zip_file.write(db_datei, arcname=os.path.basename(db_datei))
-            if os.path.exists(covers_dir):
-                for root, _, files in os.walk(covers_dir):
-                    for file in files:
-                        file_path = os.path.join(root, file)
-                        arcname = os.path.relpath(file_path, start='data')
-                        zip_file.write(file_path, arcname=os.path.join('media', arcname))
-            if os.path.exists(autoren_dir):
-                for root, _, files in os.walk(autoren_dir):
-                    for file in files:
-                        file_path = os.path.join(root, file)
-                        arcname = os.path.relpath(file_path, start='data')
-                        zip_file.write(file_path, arcname=os.path.join('media', arcname))
-        zip_buffer.seek(0)
-        ui.download(zip_buffer.getvalue(), filename="buecherregal_backup.zip")
+        daten = await asyncio.to_thread(backup_zip_bauen, fortschritt)
+        anzeigen()
+        ui.download(daten, filename="buecherregal_backup.zip")
         ui.notify(t('notify_backup_created'), type='positive')
         ui_log_lang('log_creating_backup_data_successful')
     except Exception as e:
         ui.notify(t('notify_backup_create_error').format(error=e), type='negative')
         ui_log_lang('log_creating_backup_data_error', error=str(e))
+    finally:
+        anzeige_timer.cancel()
+        knopf.enable()
+        status_label.set_visibility(False)
+        balken.set_visibility(False)
 
 async def backup_einspielen(e):
     try:
@@ -795,11 +821,17 @@ def einstellungen_seite():
                         ui.label(t('settings_backup_desc')).classes(f'text-xs {text_sub} mb-4')
                     
                     with ui.row().classes('w-full items-stretch gap-3 no-wrap mt-2'):
-                        ui.button(t('settings_backup_download'), icon='download', on_click=lambda: backup_erstellen()).classes('flex-1 bg-slate-700 hover:bg-slate-600 text-white rounded shadow-sm text-sm py-0')
+                        backup_knopf = ui.button(t('settings_backup_download'), icon='download').classes('flex-1 bg-slate-700 hover:bg-slate-600 text-white rounded shadow-sm text-sm py-0')
                         
                         ui.upload(auto_upload=True, max_files=1).props(
                             f'accept=.zip label="{t("settings_backup_restore")}" hide-upload-btn label-slot outlined dense'
                         ).classes('flex-1 h-[40px]').on_upload(lambda e: backup_einspielen(e))
+
+                    backup_balken = ui.linear_progress(value=0, show_value=False, color='blue').classes('w-full mt-3')
+                    backup_status = ui.label('').classes(f'text-xs {text_sub} mt-1')
+                    backup_balken.set_visibility(False)
+                    backup_status.set_visibility(False)
+                    backup_knopf.on_click(lambda: backup_erstellen(backup_knopf, backup_status, backup_balken))
 
                 # GEFAHRENZONE
                 with ui.card().classes(f'w-full p-6 border border-red-300 dark:border-red-900/40 bg-red-50/50 dark:bg-red-950/10 min-h-[250px] flex flex-col justify-between shadow-sm'):

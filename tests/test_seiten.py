@@ -129,6 +129,33 @@ async def test_kalender(user: User):
     await user.should_see('ZZ Zweimal gelesen')
 
 
+def _browser_ereignis(user, typ):
+    """Simuliert ein emitEvent(typ) aus dem Browser."""
+    layout = user.client.layout
+    for listener_id, listener in list(layout._event_listeners.items()):
+        if listener.type == typ:
+            user.client.handle_event({'id': layout.id, 'listener_id': listener_id, 'args': []})
+
+
+async def test_endlos_regal_laedt_in_bloecken(user: User):
+    import database
+    endlos_block = 48  # main.ENDLOS_BLOCK (main nicht importieren: würde die App ein zweites Mal aufbauen)
+    for i in range(60):
+        _buch(f'Massenbuch {i:03d}')
+    database.speichere_user_settings(1, 'INFINITE', False, False)
+    try:
+        await user.open('/')
+        erster_block = len(user.find('Massenbuch').elements)
+        assert erster_block == endlos_block - 3   # Alpha, Beta, Gamma stehen davor
+        _browser_ereignis(user, 'regal_mehr')
+        assert len(user.find('Massenbuch').elements) == 60
+        _browser_ereignis(user, 'regal_mehr')          # nichts mehr übrig: bleibt bei 60
+        assert len(user.find('Massenbuch').elements) == 60
+        await user.should_see('ZZ Zweimal gelesen')
+    finally:
+        database.speichere_user_settings(1, 'PAGINATED', False, False)
+
+
 async def test_uebersichtsseiten_rendern(user: User):
     for seite in ('/statistics', '/genres', '/series', '/authors', '/settings', '/add'):
         await user.open(seite)
