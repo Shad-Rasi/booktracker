@@ -417,11 +417,17 @@ def _migration_4_haushalte(cursor):
 _migration_4_haushalte.fremdschluessel_aus = ('users', 'locations', 'books')
 
 
+def _migration_5_freigabe(cursor):
+    """Haushalte können ihre Bücher für andere Haushalte sichtbar machen (nur ansehen)."""
+    cursor.execute("ALTER TABLE households ADD COLUMN shared INTEGER NOT NULL DEFAULT 0")
+
+
 MIGRATIONEN = [
     (1, _migration_1_altbestand),
     (2, _migration_2_durchgaenge),
     (3, _migration_3_funktionen),
     (4, _migration_4_haushalte),
+    (5, _migration_5_freigabe),
 ]
 
 
@@ -1293,7 +1299,7 @@ def lade_haushalte():
     """Alle Haushalte mit Anzahl Personen und Bücher, nach Name sortiert."""
     with get_connection() as conn:
         return [dict(r) for r in conn.execute("""
-            SELECT h.id, h.name,
+            SELECT h.id, h.name, h.shared,
                    (SELECT COUNT(*) FROM users u WHERE u.household_id = h.id) AS personen,
                    (SELECT COUNT(*) FROM books b WHERE b.household_id = h.id) AS buecher
             FROM households h
@@ -1346,6 +1352,47 @@ def setze_haushalt_von_user(user_id, household_id):
         geaendert = conn.execute("UPDATE users SET household_id = ? WHERE id = ?", (household_id, user_id)).rowcount
         conn.commit()
         return geaendert == 1
+
+
+def setze_haushalt_freigabe(household_id, freigegeben):
+    """Macht die Bücher eines Haushalts für andere Haushalte sichtbar (oder wieder privat)."""
+    with get_connection() as conn:
+        geaendert = conn.execute("UPDATE households SET shared = ? WHERE id = ?",
+                                 (int(bool(freigegeben)), household_id)).rowcount
+        conn.commit()
+        return geaendert == 1
+
+
+def lade_freigegebene_haushalte(user_id):
+    """Fremde Haushalte, die ihre Bücher freigegeben haben: [{id, name, buecher}]."""
+    with get_connection() as conn:
+        return [dict(r) for r in conn.execute(f"""
+            SELECT h.id, h.name,
+                   (SELECT COUNT(*) FROM books b WHERE b.household_id = h.id AND COALESCE(b.ownership, 'OWNED') != 'GIVEN_AWAY') AS buecher
+            FROM households h
+            WHERE h.shared = 1 AND h.id != {_HAUSHALT_VON}
+            ORDER BY LOWER(h.name)
+        """, (user_id,)).fetchall()]
+
+
+def lade_fremde_buecherei(user_id, household_id):
+    """Bücher eines freigegebenen fremden Haushalts – nur Buchdaten, nichts über die Bewohner
+    (kein Lesestatus, keine Bewertung, kein Standort). Weggegebene Bücher fehlen.
+    -> (name, [bücher]) oder None, wenn der Haushalt nicht freigegeben oder der eigene ist."""
+    with get_connection() as conn:
+        haushalt = conn.execute(f"""
+            SELECT name FROM households WHERE id = ? AND shared = 1 AND id != {_HAUSHALT_VON}
+        """, (household_id, user_id)).fetchone()
+        if haushalt is None:
+            return None
+        buecher = conn.execute("""
+            SELECT id, title, subtitle, author, isbn_13, pages, publisher, published_date, description,
+                   is_series, series_name, series_number, format, ownership
+            FROM books
+            WHERE household_id = ? AND COALESCE(ownership, 'OWNED') != 'GIVEN_AWAY'
+            ORDER BY LOWER(title)
+        """, (household_id,)).fetchall()
+        return haushalt['name'], [dict(b) for b in buecher]
 
 
 def loesche_haushalt(household_id):
