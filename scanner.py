@@ -32,13 +32,28 @@ _SKRIPT = '''
         window.btScanner = null;
         if (s) { try { s.stop().catch(function () {}); } catch (e) {} }
     };
-    window.btScanStarten = function (elementId, ereignis) {
+    window.btScanStarten = function (elementId, ereignis, versuch) {
+        // Der Dialog-Inhalt entsteht erst beim Öffnen: kurz warten, bis der Kamerabereich da ist
+        if (!document.getElementById(elementId)) {
+            if ((versuch || 0) < 40) {
+                setTimeout(function () { window.btScanStarten(elementId, ereignis, (versuch || 0) + 1); }, 50);
+            } else {
+                emitEvent(ereignis + '_fehler', 'Kamerabereich nicht gefunden');
+            }
+            return;
+        }
         window.btScanStoppen();
-        var scanner = new Html5Qrcode(elementId, {
-            formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13],
-            useBarCodeDetectorIfSupported: true,
-            verbose: false
-        });
+        var scanner;
+        try {
+            scanner = new Html5Qrcode(elementId, {
+                formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13],
+                useBarCodeDetectorIfSupported: true,
+                verbose: false
+            });
+        } catch (fehler) {
+            emitEvent(ereignis + '_fehler', String(fehler));
+            return;
+        }
         window.btScanner = scanner;
         scanner.start(
             { facingMode: 'environment' },
@@ -97,6 +112,7 @@ def scan_knopf(ziel_input, nach_scan=None):
                 await ergebnis
 
     def kamera_fehler(e):
+        print(f"[Scanner] Kamera-Start fehlgeschlagen: {e.args}", flush=True)
         fehler_label.text = t('scan_camera_error')
         fehler_label.set_visibility(True)
 
@@ -106,9 +122,14 @@ def scan_knopf(ziel_input, nach_scan=None):
     def oeffnen():
         fehler_label.set_visibility(False)
         dialog.open()
+        # html_id: die ID im Browser (NiceGUI 4: "ng-<id>")
+        ui.run_javascript(f"window.btScanStarten('{kamera.html_id}', '{ereignis}')")
 
-    dialog.on('show', lambda: ui.run_javascript(f"window.btScanStarten('c{kamera.id}', '{ereignis}')"))
-    dialog.on('hide', lambda: ui.run_javascript('window.btScanStoppen && window.btScanStoppen()'))
+    def geschlossen(e):
+        # egal wie geschlossen (X, Escape, Klick daneben, nach dem Scan): Kamera aus
+        if not e.value:
+            ui.run_javascript('window.btScanStoppen && window.btScanStoppen()')
+    dialog.on_value_change(geschlossen)
 
     return ui.button(icon='qr_code_scanner', on_click=oeffnen) \
         .classes('bt-scan-knopf bg-slate-700 text-white h-[40px]').tooltip(t('scan_title'))

@@ -294,6 +294,16 @@ async def test_isbn_scan_traegt_ein_und_sucht(user: User, monkeypatch):
     knoepfe = [b for b in user.find(ui.button).elements if b.props.get('icon') == 'qr_code_scanner']
     assert len(knoepfe) == 1, "Scan-Knopf neben dem ISBN-Feld"
 
+    # Öffnen startet die Kamera mit der echten Element-ID im Browser (NiceGUI 4: "ng-<id>")
+    js_befehle = []
+    monkeypatch.setattr(ui, 'run_javascript', lambda code, *a, **k: js_befehle.append(code))
+    from nicegui.testing.user_interaction import UserInteraction
+    UserInteraction(user, set(knoepfe), None).click()
+    start = [b for b in js_befehle if 'btScanStarten' in b]
+    assert len(start) == 1
+    kamera_ids = {e.html_id for e in user.client.elements.values()}
+    assert start[0].split("'")[1] in kamera_ids, "Startbefehl nennt ein vorhandenes Element"
+
     _browser_ereignis(user, 'bt_isbn_scan_*', ['"9783161484101"'])  # falsche Prüfziffer -> ignoriert
     await asyncio.sleep(0.1)
     assert gesucht == []
