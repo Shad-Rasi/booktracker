@@ -337,6 +337,9 @@ def detailseite(b_id: int):
                                     async def speichern_klick():
                                         if seiten_input.value is None: return
                                         neuer_stand = int(seiten_input.value)
+                                        if gesamt_seiten and neuer_stand > gesamt_seiten:
+                                            ui.notify(t('log_page_too_high').format(max=gesamt_seiten), type='warning')
+                                            return
                                         erfolg, meldung = database.trage_lese_log_ein(layout.aktiver_user_id(), book_id, neuer_stand)
                                         if erfolg:
                                             ui.notify(f"{t('book_notify_log_saved')} +{meldung} {t('pages_short')}.", type='positive')

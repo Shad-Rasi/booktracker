@@ -59,8 +59,10 @@ def berechne_grund_statistiken(user_id):
 
     # Gelesene Bücher kommen aus den Durchgängen: zweimal gelesen = zweimal gezählt
     durchgaenge = database.lade_durchgaenge_fuer_user(user_id, nur_gelesen=True)
-    for d in durchgaenge:
-        jahr = (d['finished_at'] or '')[:4]
+    # Lese-Einträge: Seiten zählen in dem Monat, in dem sie gelesen wurden
+    lese_logs = database.lade_lese_logs_fuer_user(user_id)
+    for datum in [d['finished_at'] for d in durchgaenge] + [l['log_date'] for l in lese_logs]:
+        jahr = (datum or '')[:4]
         if len(jahr) == 4 and jahr.isdigit():
             verfuegbare_jahre.add(jahr)
 
@@ -77,49 +79,77 @@ def berechne_grund_statistiken(user_id):
         'sterne_values': list(sterne_counts.values()),
         'jahres_liste': jahres_liste,
         'rohe_buecher': buecher,
-        'durchgaenge': durchgaenge
+        'durchgaenge': durchgaenge,
+        'lese_logs': lese_logs
     }
 
 
-def berechne_zeitliche_statistiken(durchgaenge, ziel_jahr):
+MONATE = [f"{i:02d}" for i in range(1, 13)]
+
+
+def _jahr_monat(datum):
+    """'2026-03-14' -> ('2026', '03'); ungültige Werte -> None."""
+    teile = (datum or '').split('-')
+    if len(teile) >= 2 and len(teile[0]) == 4 and teile[0].isdigit() and teile[1] in MONATE:
+        return teile[0], teile[1]
+    return None
+
+
+def berechne_zeitliche_statistiken(durchgaenge, ziel_jahr, lese_logs=()):
     """Berechnet dynamisch die persönlichen Daten – gesplittet nach Jahr oder ALL.
 
     durchgaenge: abgeschlossene Durchgänge aus database.lade_durchgaenge_fuer_user(nur_gelesen=True).
+    lese_logs: Lese-Einträge aus database.lade_lese_logs_fuer_user.
+
+    Bücher zählen im Monat, in dem sie beendet wurden. Seiten zählen im Monat, in dem sie
+    gelesen wurden (laut Lese-Einträgen, auch bei noch laufenden oder abgebrochenen Büchern).
+    Was ein beendeter Durchgang nicht über Einträge abdeckt (z.B. nur Start/Ende eingetragen),
+    zählt wie bisher im Abschlussmonat. Durchgänge ohne Datum zählen nicht (gewollt).
     """
-    total_pages_read = 0
-    buecher_gelesen_count = 0
-    
-    monats_seiten = {f"{i:02d}": 0 for i in range(1, 13)}
-    monats_buecher = {f"{i:02d}": 0 for i in range(1, 13)}
-    
-    jahres_seiten = Counter()
-    jahres_buecher = Counter()
+    def passt(jahr):
+        return ziel_jahr == 'ALL' or jahr == ziel_jahr
+
+    seiten_je_monat = Counter()   # ('2026', '03') -> Seiten
+    buecher_je_monat = Counter()
+
+    seiten_aus_logs = Counter()   # cycle_id -> Seiten aus Lese-Einträgen
+    for log in lese_logs:
+        seiten = max(0, log['pages_read'] or 0)
+        # Vertipper (z.B. Seite 2634 bei 272 Seiten) nicht hochrechnen: pro Durchgang höchstens das Buch
+        buch_seiten = log.get('book_pages') or 0
+        if buch_seiten > 0:
+            seiten = min(seiten, max(0, buch_seiten - seiten_aus_logs[log['cycle_id']]))
+        seiten_aus_logs[log['cycle_id']] += seiten
+        jm = _jahr_monat(log['log_date'])
+        if jm:
+            seiten_je_monat[jm] += seiten
 
     for d in durchgaenge:
-        pages = d['pages'] or 0
-        finished_at = d['finished_at']
+        jm = _jahr_monat(d['finished_at'])
+        if not jm:
+            continue
+        buecher_je_monat[jm] += 1
+        rest = max(0, (d['pages'] or 0) - seiten_aus_logs[d['cycle_id']])
+        seiten_je_monat[jm] += rest
 
-        if finished_at:
-            try:
-                jahr = finished_at.split('-')[0]
-                monat = finished_at.split('-')[1]
-                
-                if ziel_jahr != 'ALL' and jahr != ziel_jahr:
-                    continue
-                
-                buecher_gelesen_count += 1
-                total_pages_read += pages
-                    
-                monats_seiten[monat] += pages
-                monats_buecher[monat] += 1
-                
-                jahres_seiten[jahr] += pages
-                jahres_buecher[jahr] += 1
-            except:
-                continue
+    monats_seiten = {m: 0 for m in MONATE}
+    monats_buecher = {m: 0 for m in MONATE}
+    jahres_seiten = Counter()
+    jahres_buecher = Counter()
+    for (jahr, monat), seiten in seiten_je_monat.items():
+        if passt(jahr):
+            monats_seiten[monat] += seiten
+            jahres_seiten[jahr] += seiten
+    for (jahr, monat), anzahl in buecher_je_monat.items():
+        if passt(jahr):
+            monats_buecher[monat] += anzahl
+            jahres_buecher[jahr] += anzahl
+
+    total_pages_read = sum(jahres_seiten.values())
+    buecher_gelesen_count = sum(jahres_buecher.values())
 
     if ziel_jahr == 'ALL':
-        sortierte_jahre = sorted(list(jahres_buecher.keys()))
+        sortierte_jahre = sorted(set(jahres_buecher) | set(jahres_seiten))
         x_achse_keys = sortierte_jahre
         werte_buecher = [jahres_buecher[j] for j in sortierte_jahre]
         werte_seiten = [jahres_seiten[j] for j in sortierte_jahre]
@@ -222,7 +252,7 @@ def statistik_seite():
             def personal_stats_container():
                 jahr_filter = auswahl_jahr.value
                 chart_typ = auswahl_chart_typ.value
-                p_stats = berechne_zeitliche_statistiken(global_stats['durchgaenge'], jahr_filter)
+                p_stats = berechne_zeitliche_statistiken(global_stats['durchgaenge'], jahr_filter, global_stats['lese_logs'])
 
                 # KPI Karten
                 with ui.element('div').classes('w-full grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6'):

@@ -103,7 +103,8 @@ def quick_log_modal():
         ui.notify(t('quick_log_no_books'), type='warning')
         return
 
-    buch_optionen = {b_id: b_title for b_id, b_title in aktive_buecher}
+    buch_optionen = {b['id']: b['title'] for b in aktive_buecher}
+    seiten_je_buch = {b['id']: b['pages'] or 0 for b in aktive_buecher}
 
     with ui.dialog() as log_dialog, ui.card().classes(f'w-full max-w-md max-h-[85vh] p-4 md:p-6 flex flex-col gap-4 overflow-y-auto no-scrollbar {bg_card}'):
         ui.label(t('quick_log_title')).classes(f'text-lg font-bold {text_main} mb-1 shrink-0')
@@ -111,6 +112,12 @@ def quick_log_modal():
         with ui.column().classes('w-full flex flex-col gap-3'):
             buch_select = ui.select(options=buch_optionen, label=t('select_book')).classes('w-full').props('outlined dense')
             seiten_input = ui.number(label=t('pages_read_to'), value=None, min=1).classes('w-full').props('outlined dense')
+
+            def buch_gewaehlt(e):
+                # Höchstseite des gewählten Buchs im Feld anzeigen
+                max_seiten = seiten_je_buch.get(e.value, 0)
+                seiten_input.props(f'label="{t("pages_read_to")}' + (f' ({t("max_short")} {max_seiten})"' if max_seiten else '"'))
+            buch_select.on_value_change(buch_gewaehlt)
             
             heute_str = datetime.now().strftime('%Y/%m-%d').replace('-', '/')
             kalender_locale = translations.hole_kalender_locale(sprache)
@@ -137,6 +144,10 @@ def quick_log_modal():
                 row = cursor.fetchone()
                 book_title = row['title'] if row and row['title'] else t('unknown_book')
                 max_pages = row['pages'] if row and row['pages'] else 0
+
+            if max_pages > 0 and int(neue_seite) > max_pages:
+                ui.notify(t('log_page_too_high').format(max=max_pages), type='warning')
+                return
 
             erfolg, meldung = database.trage_lese_log_ein(current_user_id, b_id, int(neue_seite), gewaehltes_datum)
             

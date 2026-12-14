@@ -126,7 +126,7 @@ async def export_personal_pdf(user_id, jahr):
     if not global_stats:
         raise ValueError("Keine Daten vorhanden.")
 
-    p_stats = berechne_zeitliche_statistiken(global_stats['durchgaenge'], jahr)
+    p_stats = berechne_zeitliche_statistiken(global_stats['durchgaenge'], jahr, global_stats['lese_logs'])
 
     # Jedes im Zeitraum beendete Buch einmal zeigen (bei Mehrfach-Lesen: letztes Enddatum)
     letztes_ende = {}

@@ -3,7 +3,6 @@ import math
 import secrets
 from urllib.parse import urlencode
 from nicegui import app, ui
-from starlette.staticfiles import StaticFiles
 
 # 1. Ordner freigeben
 COVER_DIR = os.path.join('data', 'covers')
@@ -11,8 +10,11 @@ os.makedirs(COVER_DIR, exist_ok=True)
 AUTHOR_DIR = os.path.join('data', 'authors')
 os.makedirs(AUTHOR_DIR, exist_ok=True)
 
-app.add_static_files('/covers', COVER_DIR, follow_symlink=True)
-app.add_static_files('/authors', AUTHOR_DIR, follow_symlink=True)
+# Cover-Adressen tragen eine Versionsnummer (?v=Änderungszeit, siehe database.hole_cover_url):
+# Der Browser darf sie deshalb ein Jahr zwischenspeichern – ein neues Cover hat eine neue Adresse.
+app.add_static_files('/covers', COVER_DIR, follow_symlink=True, max_cache_age=365 * 24 * 3600)
+# Autorenbilder behalten beim Aktualisieren ihren Namen: nicht zwischenspeichern
+app.add_static_files('/authors', AUTHOR_DIR, follow_symlink=True, max_cache_age=0)
 app.add_static_files('/static', 'static')
 ui.add_head_html('<link rel="icon" type="image/png" href="/static/favicon.png">', shared=True)
 ui.add_head_html('<link rel="manifest" href="/static/manifest.json">', shared=True)
@@ -41,10 +43,15 @@ ui.add_head_html('''
     var ziel = parseInt(sessionStorage.getItem(schluessel()) || '0', 10);
     if (!ziel) return;
     window.addEventListener('load', function () {
-        var start = Date.now();
+        var start = Date.now(), letzteAnfrage = 0;
         (function versuch() {
             var genugInhalt = document.documentElement.scrollHeight - window.innerHeight >= ziel;
-            if (genugInhalt || Date.now() - start > 1500) { window.scrollTo(0, ziel); return; }
+            if (genugInhalt || Date.now() - start > 5000) { window.scrollTo(0, ziel); return; }
+            // Endlos-Regal: weitere Kacheln anfordern, bis die alte Position erreichbar ist
+            if (Date.now() - letzteAnfrage > 250) {
+                letzteAnfrage = Date.now();
+                window.dispatchEvent(new Event('bt-mehr-inhalt'));
+            }
             requestAnimationFrame(versuch);
         })();
     });
@@ -53,9 +60,6 @@ ui.add_head_html('''
 ''', shared=True)
 
 
-for route in app.routes:
-    if route.path in ['/covers', '/authors'] and isinstance(route.app, StaticFiles):
-        route.app.headers = {"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"}
 
 import database
 database.init_db()
@@ -75,6 +79,33 @@ import series
 import genres
 
 BUECHER_PRO_SEITE = 24
+ENDLOS_BLOCK = 48  # Endlos-Modus: so viele Kacheln je Nachlade-Schritt
+
+# Endlos-Modus im Browser: Kommt die Markierung unter dem Raster in die Nähe des sichtbaren
+# Bereichs, wird beim Server der nächste Block angefordert ('regal_mehr'). Pro Anfrage nur
+# eine gleichzeitig; der Server meldet mit btRegalGeladen() zurück. 'bt-mehr-inhalt' kommt von
+# der Scroll-Wiederherstellung ("Zurück"), wenn die Seite für die alte Position noch zu kurz ist.
+ENDLOS_SCRIPT = '''
+<script>
+(function () {
+    var wartet = false;
+    function pruefen(erzwingen) {
+        var ende = document.querySelector('.bt-regal-ende');
+        if (wartet || !ende || ende.offsetParent === null) return;
+        if (erzwingen || ende.getBoundingClientRect().top < window.innerHeight + 800) {
+            wartet = true;
+            emitEvent('regal_mehr');
+        }
+    }
+    window.btRegalGeladen = function () { wartet = false; requestAnimationFrame(function () { pruefen(false); }); };
+    window.addEventListener('scroll', function () { pruefen(false); }, {passive: true});
+    window.addEventListener('resize', function () { pruefen(false); });
+    window.addEventListener('bt-mehr-inhalt', function () { pruefen(true); });
+    // Sicherheitsnetz: Seite noch nicht voll (großer Bildschirm), ohne dass gescrollt wird
+    setInterval(function () { pruefen(false); }, 1000);
+})();
+</script>
+'''
 
 # Standardwerte der Regal-Filter. Die Schlüssel sind gleichzeitig die URL-Parameter,
 # z.B. /?status=READ&sort=rating_desc&seite=2
@@ -105,14 +136,14 @@ def sortiere_buecher_logik(buecher_liste, kriterium):
 
 def formatierte_daten_holen():
     rows = database.lade_buecher_aus_db(layout.aktiver_user_id())
-    existierende_covers = set(os.listdir(COVER_DIR))
+    cover_versionen = database.alle_cover_versionen()
     genres_je_buch = database.lade_genres_aller_buecher(layout.aktiver_user_id())  # 1 Abfrage statt 1 pro Buch
 
     ergebnis = []
     for r in rows:
         b_id = r['id']
-        cover_datei = f"{b_id}.jpg"
-        cover_url = f"/covers/{cover_datei}" if cover_datei in existierende_covers else None
+        version = cover_versionen.get(f"{b_id}.jpg")
+        cover_url = database.cover_url_aus_datei(b_id, version) if version is not None else None
         genres_des_buches = genres_je_buch.get(b_id, [])
 
         ergebnis.append({
@@ -167,6 +198,8 @@ class RegalSeite:
         self.btn_reset = None
         self.kachel_container = None
         self.paginierungs_container = None
+        self.ende_markierung = None
+        self.angezeigt = 0
 
     # ---------------------------------------------------------------- Zustand
     def ist_ein_filter_aktiv(self):
@@ -260,22 +293,46 @@ class RegalSeite:
         if self.kachel_container is None: return
 
         if self.view_mode == 'INFINITE':
-            buecher_anzeige = self.gefilterte_buecher
+            # Endlos-Modus: nur den ersten Block bauen, der Rest kommt beim Scrollen (mehr_laden)
+            buecher_anzeige = self.gefilterte_buecher[:ENDLOS_BLOCK]
         else:
             start_index = (self.seite - 1) * BUECHER_PRO_SEITE
             end_index = start_index + BUECHER_PRO_SEITE
             buecher_anzeige = self.gefilterte_buecher[start_index:end_index]
 
         self.kachel_container.clear()
+        self.angezeigt = len(buecher_anzeige)
+        self._ende_markierung_aktualisieren()
         with self.kachel_container:
             if not buecher_anzeige:
                 kacheln.leer_hinweis(t('empty_shelf'))
                 return
+            self._kacheln_bauen(buecher_anzeige)
 
-            # Filter, Seite und Scroll-Position stehen in URL bzw. Browser – einfach navigieren genügt
-            for buch in buecher_anzeige:
-                # '' = kein Cover (schon beim Laden geprüft, kein erneuter Dateizugriff)
-                kacheln.buch_kachel(buch, cover_url=buch['cover_url'] or '')
+    def _kacheln_bauen(self, buecher):
+        # Filter, Seite und Scroll-Position stehen in URL bzw. Browser – einfach navigieren genügt
+        for buch in buecher:
+            # '' = kein Cover (schon beim Laden geprüft, kein erneuter Dateizugriff)
+            kacheln.buch_kachel(buch, cover_url=buch['cover_url'] or '')
+
+    def _ende_markierung_aktualisieren(self):
+        """Die unsichtbare Markierung unter dem Raster löst im Browser das Nachladen aus –
+        aber nur, solange es noch etwas nachzuladen gibt."""
+        if self.ende_markierung is not None:
+            self.ende_markierung.set_visibility(
+                self.view_mode == 'INFINITE' and self.angezeigt < len(self.gefilterte_buecher))
+
+    def mehr_laden(self):
+        """Hängt im Endlos-Modus den nächsten Block an (vom Browser beim Scrollen angefordert)."""
+        if self.view_mode == 'INFINITE' and self.kachel_container is not None \
+                and self.angezeigt < len(self.gefilterte_buecher):
+            naechste = self.gefilterte_buecher[self.angezeigt:self.angezeigt + ENDLOS_BLOCK]
+            with self.kachel_container:
+                self._kacheln_bauen(naechste)
+            self.angezeigt += len(naechste)
+            self._ende_markierung_aktualisieren()
+        # Browser darf wieder anfragen; ist die Seite noch nicht voll, lädt er gleich weiter
+        ui.run_javascript('window.btRegalGeladen && window.btRegalGeladen()')
 
     def paginierung_rendern(self):
         if self.paginierungs_container is None: return
@@ -382,6 +439,9 @@ def hauptseite(q: str = '', status: str = 'ALL', fmt: str = 'ALL', besitz: str =
                 regal.genre_filter = ui.select(options=genre_opts, value=fw['genre'], on_change=lambda: regal.filter_anwenden()).classes('flex-1 min-w-[180px] px-1').props('outlined dense with-input')
 
         regal.kachel_container = ui.element('div').classes(kacheln.RASTER_KLASSEN)
+        regal.ende_markierung = ui.element('div').classes('bt-regal-ende w-full h-px')
+        ui.on('regal_mehr', lambda: regal.mehr_laden())
+        ui.add_body_html(ENDLOS_SCRIPT)
         regal.paginierungs_container = ui.row().classes('w-full justify-center items-center gap-2 mt-8 mb-4')
 
         # Erstes Rendern: Seite aus der URL beibehalten, URL nicht anfassen

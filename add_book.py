@@ -1,5 +1,6 @@
 import os
 import asyncio
+import base64
 from datetime import datetime
 from nicegui import ui
 import database
@@ -88,7 +89,9 @@ def formular_rendern(edit_id=None, daten=None):
 
     # Cover-URL aus der ISBN-Suche – lokal pro Formular (NICHT als Funktions-Attribut,
     # das wäre global und würde zwischen allen Browsern geteilt).
-    gefundenes_cover = {'url': ''}
+    # Das Bild wird schon bei der Suche vom Server geladen: als Vorschau (direkt im Browser
+    # würden http-Adressen von Google Books auf der HTTPS-Seite blockiert) und zum Speichern.
+    gefundenes_cover = {'daten': None}
 
     def duplikat_dialog_zeigen(book_id, buch_titel):
         """Dialog statt ui.notify: Eine Benachrichtigung würde beim Seitenwechsel verschluckt."""
@@ -162,11 +165,9 @@ def formular_rendern(edit_id=None, daten=None):
         ausgewaehlte_genres = [name for name, cb in genre_checkboxes.items() if cb.value]
         database.aktualisiere_buch_genres(aktive_book_id, ausgewaehlte_genres, layout.aktiver_user_id())
 
-        # Cover aus der ISBN-Suche herunterladen (nur bei neuen Büchern, blockiert den Server nicht)
-        if not ist_edit and gefundenes_cover['url']:
-            cover_ok = await asyncio.to_thread(database.lade_und_speichere_cover, aktive_book_id, gefundenes_cover['url'])
-            if not cover_ok:
-                ui.notify(t('notify_cover_download_failed'), type='warning')
+        # Cover aus der ISBN-Suche speichern (nur bei neuen Büchern; schon bei der Suche geladen)
+        if not ist_edit and gefundenes_cover['daten']:
+            await asyncio.to_thread(database.speichere_cover_bytes, aktive_book_id, gefundenes_cover['daten'])
 
         ui.notify(t('notify_saved'), type='positive')
         ui_log_lang('log_book_saved', title = title)
@@ -184,13 +185,29 @@ def formular_rendern(edit_id=None, daten=None):
             with ui.card().classes(f'w-full p-4 sm:p-6 border shadow-xs flex flex-col gap-4 {bg_card}'):
                 ui.label(t('section_book_info')).classes(f'text-sm font-bold uppercase tracking-wider {text_sub} mb-1')
                 
-                # ISBN-Suche
-                with ui.row().classes('w-full items-center gap-2 flex-col sm:flex-row flex-nowrap'):
-                    if not ist_edit:
-                        isbn_input = ui.input(label=t('isbn_label'), value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense')
-                        search_btn = ui.button(t('search')).classes('w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white px-4 h-[40px] rounded')
+                # ISBN-Suche + Cover-Vorschau
+                with ui.row().classes('w-full items-center gap-3 flex-nowrap'):
+                    with ui.row().classes('flex-1 items-center gap-2 flex-col sm:flex-row flex-nowrap'):
+                        if not ist_edit:
+                            isbn_input = ui.input(label=t('isbn_label'), value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense')
+                            search_btn = ui.button(t('search')).classes('w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white px-4 h-[40px] rounded')
+                        else:
+                            isbn_input = ui.input(label='ISBN 13', value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense readonly')
+
+                    with ui.element('div').classes('relative shrink-0') as cover_box:
+                        cover_vorschau = ui.image().classes('w-20 aspect-[2/3] rounded shadow object-cover')
+                        if not ist_edit:
+                            def cover_verwerfen():
+                                gefundenes_cover['daten'] = None
+                                cover_box.set_visibility(False)
+                            ui.button(icon='close', on_click=cover_verwerfen) \
+                                .props('round dense size=xs color=negative') \
+                                .classes('absolute -top-2 -right-2').tooltip(t('cover_discard'))
+                    vorhandenes_cover = database.hole_cover_url(edit_id) if ist_edit else ''
+                    if ist_edit and vorhandenes_cover != '/covers/placeholder.jpg':
+                        cover_vorschau.set_source(vorhandenes_cover)
                     else:
-                        isbn_input = ui.input(label='ISBN 13', value=db_isbn).classes('w-full sm:w-64 dark:bg-slate-900').props('outlined dense readonly')
+                        cover_box.set_visibility(False)
 
                 # Titel & Untertitel
                 with ui.row().classes('w-full gap-4 flex-col md:flex-row md:flex-nowrap'):
@@ -306,7 +323,9 @@ def formular_rendern(edit_id=None, daten=None):
             ui.notify(t('notify_isbn_warn'), type='warning')
             return
 
-        gefundenes_cover['url'] = ''  # Cover einer vorherigen Suche verwerfen
+        # Cover einer vorherigen Suche verwerfen
+        gefundenes_cover['daten'] = None
+        cover_box.set_visibility(False)
 
         # Schon VOR der Online-Suche prüfen, ob das Buch bereits im Regal steht
         vorhandenes = database.hole_buch_durch_isbn(isbn_wert)
@@ -343,8 +362,14 @@ def formular_rendern(edit_id=None, daten=None):
                 reihenname_input.value = vereinte_daten.get('series_name', '')
                 band_input.value = vereinte_daten.get('series_number', 0)
             
-            # Cover-URL mappen
-            gefundenes_cover['url'] = vereinte_daten.get('cover_url', '') or ''
+            # Cover laden und als Vorschau zeigen
+            cover_daten = await asyncio.to_thread(database.lade_cover_bytes, vereinte_daten.get('cover_url') or '')
+            if cover_daten:
+                gefundenes_cover['daten'] = cover_daten
+                cover_vorschau.set_source('data:image/jpeg;base64,' + base64.b64encode(cover_daten).decode())
+                cover_box.set_visibility(True)
+            elif vereinte_daten.get('cover_url'):
+                ui.notify(t('notify_cover_download_failed'), type='warning')
             
             # Erfolg im Logfenster protokollieren!
             ui_log_lang('log_api_success', quelle=vereinte_daten.get('quelle', 'Unknown'), title=vereinte_daten.get('title', ''))
