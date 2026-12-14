@@ -44,8 +44,11 @@ services:
       - "8080:8080"
     environment:
       - TZ=Europe/Berlin
-      - STORAGE_SECRET=change_me_to_a_long_random_string
+      - STORAGE_SECRET=change_me_to_a_long_random_string  # e.g. output of: openssl rand -hex 32
       - GOOGLE_API_KEY=optional_google_books_key
+      ## Optional: user/group that should own ./data on the host (default 1000)
+      # - PUID=1000
+      # - PGID=1000
       ## Optional, if you use this to send a header to authenticate
       - BOOKTRACKER_API_KEY=change_me_to_a_long_random_string_too
     volumes:
@@ -95,7 +98,7 @@ Or run locally without Docker:
 
 ```bash
 pip install -r requirements.txt
-python main.py
+RELOAD=true python main.py
 
 ```
 
@@ -107,11 +110,25 @@ All configuration is handled via environment variables (or your `.env` file):
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `STORAGE_SECRET` | **Yes** | *None* | A long random string used to encrypt session data securely. |
+| `STORAGE_SECRET` | Recommended | *auto-generated* | A long random string used to sign session data (e.g. `openssl rand -hex 32`). If unset, a random secret is generated once and stored in `data/.storage_secret`. |
 | `GOOGLE_API_KEY` | No | *None* | Optional Google Books API key for higher rate limits during lookups. |
 | `BOOKTRACKER_API_KEY` | No | *None* | Optional long random string used to authenticate you in the API |
 | `TZ` | No | `UTC` | Timezone for accurate reading logs (e.g., `Europe/Berlin`). |
 | `PORT` | No | `8080` | The internal port NiceGUI listens on. |
+| `PUID` / `PGID` | No | `1000` | User/group ID the app runs as inside the container (it does **not** run as root). Set them to the owner of your `data` folder on the host. Existing data is handed over automatically on start. |
+| `RELOAD` | No | `false` | Restart automatically on code changes. Only for development (`docker-compose.dev.yml` sets it). |
+
+The image has a Docker `HEALTHCHECK` (endpoint `/health`), so `docker ps` shows whether Booktracker is actually responding.
+
+---
+
+## 🔐 Security Notes
+
+Booktracker has **no login of its own**. Anyone who can reach the web interface can see and change all data and switch between users.
+
+- **Behind a reverse proxy (Authelia, Authentik, …):** The proxy's `Remote-User` header only *pre-selects* the matching Booktracker user. The app trusts this header from every client, so **port 8080 must only be reachable through the proxy**, never directly. With Docker, do not publish the port to the outside (remove `ports:` or bind it to localhost, e.g. `"127.0.0.1:8080:8080"`) and let the proxy reach the container over a Docker network.
+- **Without a proxy:** Only run Booktracker in a trusted home network or behind a VPN.
+- **API:** Disabled by default. When enabled in the settings it requires `BOOKTRACKER_API_KEY`.
 
 ---
 

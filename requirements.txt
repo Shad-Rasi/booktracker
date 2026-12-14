@@ -8,11 +8,9 @@
 # Mindestens 2.13 nötig (ui.navigate.history für Filter in der URL)
 nicegui==4.2.0
 
-# Für die HTTP-Abfragen an die Google-Books- und OpenLibrary-APIs
-requests==2.34.2
-
-# Asynchrone HTTP-Abfragen (book_api.py, database.py). Muss explizit stehen:
-# Neuere NiceGUI-Versionen (ab 4.x) bringen httpx nicht mehr automatisch mit.
+# Alle HTTP-Abfragen (Buch-APIs, Cover- und Autorenbilder; book_api.py, database.py).
+# Muss explizit stehen: Neuere NiceGUI-Versionen (ab 4.x) bringen httpx nicht mehr mit.
+# (requests wurde entfernt – httpx kann synchron und asynchron.)
 httpx==0.29.0
 
 # Zur Bildersuche
