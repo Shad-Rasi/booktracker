@@ -1053,6 +1053,14 @@ def setze_lesestatus(user_id, book_id, status):
         return ergebnis
 
 
+def lade_bewertungen(user_id):
+    """{book_id: Sterne} aller bewerteten Bücher des Nutzers – auch aus einem früheren Haushalt
+    (gehört zur eigenen Lesehistorie, z.B. für den Jahresrückblick)."""
+    with get_connection() as conn:
+        return {r['book_id']: r['rating'] for r in conn.execute(
+            "SELECT book_id, rating FROM user_books WHERE user_id = ? AND rating > 0", (user_id,))}
+
+
 def setze_bewertung(user_id, book_id, rating):
     with get_connection() as conn:
         cursor = conn.cursor()

@@ -268,6 +268,16 @@ async def test_wunschliste_filter_nach_person(user: User):
         database.loesche_user_aus_db(ben)
 
 
+async def test_jahresrueckblick(user: User):
+    await user.open('/statistics')
+    await user.should_see('Jahresrückblick')
+    # Testdaten: "ZZ Zweimal gelesen" beendet im Januar und April 2026
+    await user.open('/recap?jahr=2026')
+    await user.should_see('Bücher wieder gelesen')
+    await user.open('/recap?jahr=1999')  # ohne Daten -> neuestes Jahr mit Daten
+    await user.should_see('2026')
+
+
 async def test_uebersichtsseiten_rendern(user: User):
     for seite in ('/statistics', '/genres', '/series', '/authors', '/settings', '/add'):
         await user.open(seite)
