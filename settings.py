@@ -72,8 +72,10 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
     alle_user_buecher = database.lade_buecher_aus_db(layout.aktiver_user_id())
     # Auch eigene, ungültige ISBN-Werte (z.B. Box-ISBN + Bandnummer) zählen für den Duplikat-Abgleich
     existierende_isbns = {isbn_normalisieren(b['isbn_13']) for b in alle_user_buecher if isbn_normalisieren(b['isbn_13'])}
-    # Bücher ohne ISBN erkennt man nur an Titel + Autor
-    existierende_titel = {_titel_schluessel(b['title'], b['author']) for b in alle_user_buecher}
+    # Bücher ohne ISBN erkennt man nur an Titel + Autor – verglichen nur mit anderen Büchern ohne ISBN,
+    # damit z.B. eine Sonderausgabe ohne ISBN neben der normalen Ausgabe mit ISBN importiert wird
+    existierende_titel = {_titel_schluessel(b['title'], b['author'])
+                          for b in alle_user_buecher if not isbn_normalisieren(b['isbn_13'])}
 
     with aktueller_client:
         log_view.value = f"🚀 === {t('import_log_start')} ===\n\n"
@@ -158,7 +160,8 @@ async def import_queue_verarbeiten(buecher_liste, fortschritt_label, fortschritt
             # Duplikate innerhalb derselben Datei abfangen
             if isbn_roh:
                 existierende_isbns.add(isbn_roh)
-            existierende_titel.add(titel_schluessel)
+            else:
+                existierende_titel.add(titel_schluessel)
             if neue_id and cover_url_to_download:
                 # Download im Thread, damit der Server während des Imports nicht blockiert
                 await asyncio.to_thread(database.lade_und_speichere_cover, neue_id, cover_url_to_download)

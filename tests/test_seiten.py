@@ -193,6 +193,12 @@ async def test_export_und_reimport_legt_keine_duplikate_an(user: User, monkeypat
     titel = [b['title'] for b in database.lade_buecher_aus_db(1)]
     assert titel.count('Ganz neu') == 1
 
+    # Sonderausgabe ohne ISBN neben der normalen Ausgabe mit ISBN (gleicher Titel + Autor) -> wird angelegt
+    sonder = settings.import_datei_lesen('Title,Author,ISBN13\nBeta ungelesen,Autorin,=""\n')
+    await settings.import_queue_verarbeiten(sonder, _Anzeige(), _Anzeige(), _Anzeige(), user.client)
+    titel = [b['title'] for b in database.lade_buecher_aus_db(1)]
+    assert titel.count('Beta ungelesen') == 2
+
 
 async def test_api_und_health(user: User):
     import api
