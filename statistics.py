@@ -183,8 +183,12 @@ def statistik_seite():
     with basis_layout('stats_title'):
         # OPTIMIERT: Padding-Wrapper für Mobile gegen Display-Anklatschen
         with ui.element('div').classes('w-full px-4 md:px-0 content-safe mb-12'):
-            ui.label(t('stats_title')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100 mb-1')
-            ui.label(t('stats_subtitle')).classes('text-sm text-slate-500 dark:text-slate-400 mb-6')
+            with ui.row().classes('w-full justify-between items-start gap-3 mb-6'):
+                with ui.column().classes('gap-1'):
+                    ui.label(t('stats_title')).classes('text-2xl font-bold text-slate-700 dark:text-slate-100')
+                    ui.label(t('stats_subtitle')).classes('text-sm text-slate-500 dark:text-slate-400')
+                import recap
+                recap.recap_knopf()
 
             global_stats = berechne_grund_statistiken(layout.aktiver_user_id())
             

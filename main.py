@@ -79,6 +79,7 @@ import series
 import genres
 import buecherei
 import wunschliste
+import recap
 
 BUECHER_PRO_SEITE = 24
 ENDLOS_BLOCK = 48  # Endlos-Modus: so viele Kacheln je Nachlade-Schritt
