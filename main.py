@@ -1,5 +1,6 @@
 import os
 import math
+import secrets
 from urllib.parse import urlencode
 from nicegui import app, ui
 from starlette.staticfiles import StaticFiles
@@ -444,10 +445,50 @@ async def proxy_header_middleware(request: Request, call_next):
 from api import router as hs_api_router
 app.include_router(hs_api_router)
 
+
+# === HEALTHCHECK (für Docker) ===
+@app.get('/health', include_in_schema=False)
+def health():
+    """Leichter Lebenszeichen-Endpunkt: prüft, ob der Server antwortet und die Datenbank lesbar ist."""
+    with database.get_connection() as conn:
+        conn.execute("SELECT 1").fetchone()
+    return {'status': 'ok'}
+
+
+# === STORAGE_SECRET ===
+PLATZHALTER_SECRETS = {'change_me_in_production', 'change_me_to_a_long_random_string', 'dein_geheimer_schluessel'}
+SECRET_DATEI = os.path.join('data', '.storage_secret')
+
+
+def storage_secret_ermitteln():
+    """STORAGE_SECRET aus der Umgebung; fehlt es, wird einmalig ein zufälliger Schlüssel
+    erzeugt und in data/.storage_secret gespeichert (bleibt über Neustarts/Updates gleich).
+    Früher wurde still ein fester, öffentlich bekannter Standardwert verwendet."""
+    secret = os.getenv("STORAGE_SECRET", "").strip()
+    if secret:
+        if secret in PLATZHALTER_SECRETS or len(secret) < 16:
+            print("[Start] WARNUNG: STORAGE_SECRET ist ein Platzhalter oder zu kurz. "
+                  "Bitte einen langen Zufallswert setzen (z.B. 'openssl rand -hex 32').", flush=True)
+        return secret
+    if os.path.exists(SECRET_DATEI):
+        with open(SECRET_DATEI, encoding='utf-8') as f:
+            gespeichert = f.read().strip()
+        if gespeichert:
+            return gespeichert
+    secret = secrets.token_urlsafe(48)
+    with open(SECRET_DATEI, 'w', encoding='utf-8') as f:
+        f.write(secret)
+    os.chmod(SECRET_DATEI, 0o600)
+    print(f"[Start] HINWEIS: STORAGE_SECRET ist nicht gesetzt. Ein zufälliger Schlüssel wurde erzeugt "
+          f"und in {SECRET_DATEI} gespeichert.", flush=True)
+    return secret
+
+
 ui.run(
     port=int(os.getenv("PORT", 8080)),
     title="Booktracker",
     favicon="📚",
-    reload=True,
-    storage_secret=os.getenv("STORAGE_SECRET", "change_me_in_production"),
+    # Automatisches Neuladen bei Code-Änderungen nur in der Entwicklung (RELOAD=true)
+    reload=os.getenv("RELOAD", "false").strip().lower() in ("1", "true", "yes"),
+    storage_secret=storage_secret_ermitteln(),
 )

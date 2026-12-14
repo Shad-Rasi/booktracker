@@ -11,3 +11,4 @@ services:
       - .env
     environment:
       - PYTHONUNBUFFERED=1
+      - RELOAD=true  # Code-Änderungen sofort übernehmen (nur Entwicklung)

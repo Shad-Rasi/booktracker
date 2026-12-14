@@ -186,8 +186,8 @@ def statistik_seite():
                 ui.notify(t('generating_pdf'), type='info')
                 share_modal.close()
                 try:
-                    pdf_pfad = await pdf_export_service.export_personal_pdf(layout.aktiver_user_id, jahr)
-                    ui.download(pdf_pfad)
+                    pdf_bytes, dateiname = await pdf_export_service.export_personal_pdf(layout.aktiver_user_id, jahr)
+                    ui.download(pdf_bytes, filename=dateiname, media_type='application/pdf')
                 except Exception as e:
                     ui.notify(f"{t('share_report_error')}: {str(e)}", type='negative')
                     ui_log_lang('log_error_creating_pdf', error=str(e))

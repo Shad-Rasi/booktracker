@@ -1,6 +1,5 @@
 import os
 import httpx
-import requests
 import sqlite3
 import random
 from datetime import datetime
@@ -1078,13 +1077,14 @@ def lade_und_speichere_cover(book_id: int, url: str) -> bool:
     if not url:
         return False
     try:
-        response = requests.get(url, timeout=10, stream=True)
-        if response.status_code == 200:
-            ziel_pfad = os.path.join(COVER_DIR, f"{book_id}.jpg")
-            with open(ziel_pfad, 'wb') as f:
-                for chunk in response.iter_content(1024):
-                    f.write(chunk)
-            return True
+        with httpx.stream("GET", url, timeout=10, follow_redirects=True) as response:
+            if response.status_code == 200:
+                os.makedirs(COVER_DIR, exist_ok=True)
+                ziel_pfad = os.path.join(COVER_DIR, f"{book_id}.jpg")
+                with open(ziel_pfad, 'wb') as f:
+                    for chunk in response.iter_bytes(1024):
+                        f.write(chunk)
+                return True
     except Exception as e:
         print(f"Fehler beim Cover-Download für Buch {book_id}: {e}")
     return False

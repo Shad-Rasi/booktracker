@@ -139,12 +139,10 @@ async def export_personal_pdf(user_id, jahr):
 
     html_content = generiere_html_template(jahr, p_stats, highlights)
 
-    output_dir = os.path.join('data', 'exports')
-    os.makedirs(output_dir, exist_ok=True)
     pdf_filename = f"Lesebericht_{jahr}.pdf" if jahr != 'ALL' else "Lesebericht_Gesamtzeitraum.pdf"
-    output_path = os.path.join(output_dir, pdf_filename)
 
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, lambda: weasyprint.HTML(string=html_content).write_pdf(output_path))
+    # Nur im Speicher erzeugen: keine Datei auf dem Server, die liegen bleibt oder von
+    # einem gleichzeitigen Export eines anderen Nutzers überschrieben wird
+    pdf_bytes = await asyncio.to_thread(lambda: weasyprint.HTML(string=html_content).write_pdf())
 
-    return output_path
+    return pdf_bytes, pdf_filename
